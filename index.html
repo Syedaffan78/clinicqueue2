@@ -196,7 +196,10 @@
 
           <!-- 5-Second Quick Booking -->
           <section class="card">
-            <div class="eyebrow">Add Patient</div>
+            <div class="row-between">
+              <span class="eyebrow">Add Patient</span>
+              <span class="pill" id="limitPill">0 / 100 today</span>
+            </div>
             <form id="addForm" class="stack" style="margin-top:12px;">
               <div class="field">
                 <label for="pName">Patient name</label>
@@ -297,7 +300,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script type="module">
-import { COUNTRY_CODES } from './config.js';
+import { COUNTRY_CODES, PLAN_LIMITS } from './config.js';
 import { Store, padToken, todayKey, computeAvgMins, buildWhatsAppUrl, getPatientTrackUrl } from './js/store.js';
 
 const $ = id => document.getElementById(id);
@@ -382,6 +385,11 @@ function renderDesk() {
   $('statWaiting').textContent = waiting.length;
   $('statSeen').textContent = done.length;
   $('statNoShow').textContent = noshow.length;
+  const planName = clinic.plan || 'Basic';
+  const dailyCap = PLAN_LIMITS[planName] || 100;
+  const atLimit = pts.length >= dailyCap;
+  $('limitPill').textContent = `${pts.length} / ${dailyCap} today (${planName})`;
+  $('limitPill').className = 'pill ' + (atLimit ? 'danger' : pts.length >= dailyCap * 0.85 ? 'warn' : 'ok');
   $('callNextBtn').disabled = waiting.length === 0;
   $('noShowBtn').disabled = !serving;
   $('undoBtn').disabled = !undoSnapshot;
@@ -485,6 +493,12 @@ $('addForm').addEventListener('submit', async e => {
   const countryCode = $('pCode').value;
   const lang = $('pLang').value;
   const followDays = Number($('pFollow').value || 0);
+  const planName = clinic.plan || 'Basic';
+  const dailyCap = PLAN_LIMITS[planName] || 100;
+  if ((queue.patients || []).length >= dailyCap) {
+    toast(`Daily limit reached (${dailyCap}/${dailyCap} on ${planName}). Upgrade plan.`);
+    return;
+  }
   if (!name || phone.length < 6) { toast('Enter patient name and valid phone'); return; }
 
   let followUpDate = '';

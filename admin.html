@@ -169,9 +169,9 @@
             <div class="field">
               <label for="ncPlan">Plan</label>
               <select id="ncPlan" class="select">
-                <option value="Solo">Solo (1 doctor)</option>
-                <option value="Pro">Pro (up to 3 doctors)</option>
-                <option value="Hospital">Hospital (unlimited)</option>
+                <option value="Basic">Basic (0–100 patients/day)</option>
+                <option value="Pro">Pro (0–200 patients/day)</option>
+                <option value="Ultra">Ultra (0–300 patients/day)</option>
               </select>
             </div>
           </div>
@@ -271,6 +271,11 @@ function renderSuper() {
           <div class="item-sub">ID: ${esc(c.id)} · ${(c.doctors || []).length} doctor(s) · ${esc(c.ownerEmail || '—')}</div>
         </div>
         <div class="row">
+          <select class="select" style="width:auto;min-height:36px;padding:4px 10px;font-size:12.5px;border-radius:999px;" data-plan="${esc(c.id)}" aria-label="Plan">
+            <option value="Basic" ${c.plan === 'Basic' || c.plan === 'Solo' ? 'selected' : ''}>Basic (100/day)</option>
+            <option value="Pro" ${c.plan === 'Pro' ? 'selected' : ''}>Pro (200/day)</option>
+            <option value="Ultra" ${c.plan === 'Ultra' || c.plan === 'Hospital' ? 'selected' : ''}>Ultra (300/day)</option>
+          </select>
           <span class="pill ${active ? 'ok' : 'danger'}"><span class="dot"></span>${active ? 'Active' : 'Paused'}</span>
           <button type="button" class="btn btn-sm ${active ? 'btn-danger' : 'btn-primary'}" data-toggle="${esc(c.id)}">
             ${active ? 'Pause' : 'Activate'}
@@ -356,6 +361,17 @@ $('doctorsList').addEventListener('click', async e => {
     await refresh();
     toast('Doctor removed');
   }
+});
+
+$('allClinicsList').addEventListener('change', async e => {
+  const sel = e.target.closest('[data-plan]');
+  if (!sel) return;
+  const target = clinics.find(c => c.id === sel.dataset.plan);
+  if (!target) return;
+  target.plan = sel.value;
+  await Store.saveClinic(target);
+  await refresh();
+  toast(`${target.name} updated to ${target.plan}`);
 });
 
 $('allClinicsList').addEventListener('click', async e => {

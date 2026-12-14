@@ -26,6 +26,14 @@ export const APP_CONFIG = {
   workerUrl: ''
 };
 
+export const PLAN_LIMITS = {
+  Basic: 100,
+  Solo: 100,
+  Pro: 200,
+  Ultra: 300,
+  Hospital: 300
+};
+
 export const COUNTRY_CODES = [
   { code: '91', label: 'IN +91' },
   { code: '1', label: 'US/CA +1' },
