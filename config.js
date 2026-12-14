@@ -20,7 +20,7 @@ export const APP_CONFIG = {
 
   // Super Admin email allowlist for client UI visibility.
   // Real write protection is enforced in firestore.rules via Firebase Auth custom claims.
-  superAdminEmails: ['zhira0501@gmail.com'],
+  superAdminEmails: [],
 
   // Optional Cloudflare Worker URL for Pro auto-WhatsApp (leave empty for free wa.me mode).
   workerUrl: ''
