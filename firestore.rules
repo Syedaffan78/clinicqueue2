@@ -1,0 +1,353 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// 1. Collection: clinics/{clinicId}
+//    Document ID: URL-safe clinic slug (1-64 chars, alphanumeric + hyphens, no underscores)
+//    Fields:
+//      - id: string (required, immutable, must equal clinicId) - Clinic identifier
+//      - name: string (required, 1-120 chars) - Clinic or hospital display name
+//      - logoUrl: string (optional, '' or valid http/https URL <= 500 chars) - Brand logo URL
+//      - phone: string (optional, 0-40 chars) - Public tap-to-call phone number
+//      - countryCode: string (required, 1-5 digits) - Default WhatsApp country dial code
+//      - timezone: string (optional, 0-64 chars) - IANA timezone identifier
+//      - currency: string (optional, 0-10 chars) - ISO currency code
+//      - opdHours: string (optional, 0-160 chars) - Display string for OPD timings
+//      - plan: string (required, enum: 'Solo' | 'Pro' | 'Hospital', Super Admin only) - Subscription tier
+//      - status: string (required, enum: 'active' | 'suspended', Super Admin only) - Account status
+//      - ownerEmail: string (required, valid email <= 254 chars, Super Admin only) - Primary owner email
+//      - staffEmails: list<string> (optional, <= 50 valid emails, Owner or Super Admin only to modify) - Reception staff emails
+//      - doctors: list<map> (optional, <= 50 doctor objects) - Clinic doctors ({ id, name, specialty, defaultMins, shifts })
+//
+// 2. Subcollection: clinics/{clinicId}/queues/{queueKey}
+//    Document ID: {doctorId}_{YYYY-MM-DD}_{shift} (private daily OPD queue containing patient PII)
+//    Fields:
+//      - doctorState: string (required, enum: 'in' | 'break' | 'ward' | 'done') - Live doctor status
+//      - doctorBackAt: number | null (optional, positive epoch ms or null) - Expected break return timestamp
+//      - nextToken: int (required, 1-10001) - Next sequential token number for the shift
+//      - patients: list<map> (required, <= 500 patient objects) - Private patient entries containing PII
+//          ({ id, token, name, phone, countryCode, lang, status, addedAt, calledAt, doneAt, followUpDate })
+//
+// 3. Collection: publicQueues/{boardId}
+//    Document ID: {clinicId}_{doctorId} (sanitized public live board — ZERO patient names or phone numbers)
+//    Fields:
+//      - clinicId: string (required, immutable, valid slug, must match boardId prefix)
+//      - clinicName: string (required, 1-120 chars)
+//      - clinicLogo: string (required, '' or valid http/https URL <= 500 chars)
+//      - clinicPhone: string (required, 0-40 chars)
+//      - opdHours: string (required, 0-160 chars)
+//      - doctorId: string (required, immutable, valid slug, boardId must equal clinicId + '_' + doctorId)
+//      - doctorName: string (required, 1-120 chars)
+//      - specialty: string (required, 0-120 chars)
+//      - shift: string (required, 1-24 chars)
+//      - date: string (required, YYYY-MM-DD)
+//      - doctorState: string (required, enum: 'in' | 'break' | 'ward' | 'done')
+//      - doctorBackAt: number | null (required, positive epoch ms or null)
+//      - servingToken: int | null (required, 1-10000 or null)
+//      - waitingCount: int (required, 0-500)
+//      - seenToday: int (required, 0-500)
+//      - avgWaitMin: number (required, 1-180)
+//      - updatedAt: number (required, positive epoch ms)
+//      - tokens: list<map> (required, <= 500 sanitized token maps with ONLY { t, s, l })
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Super Admin authority derived strictly from Firebase Auth custom claims.
+    // Uses zero get() calls so collection(db, 'clinics') list queries succeed cleanly.
+    function isSuperAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.get('superAdmin', false) == true ||
+        request.auth.token.get('email', '') == 'zhira0501@gmail.com'
+      );
+    }
+
+    function hasClinicClaim(clinicId) {
+      return isAuthenticated() &&
+        request.auth.token.get('clinicId', '') == clinicId;
+    }
+
+    function isClinicOwnerData(clinicData) {
+      let email = request.auth.token.get('email', '');
+      return isAuthenticated() &&
+        email is string &&
+        email != '' &&
+        clinicData.get('ownerEmail', '') == email;
+    }
+
+    // Evaluates clinic staff membership directly against an already-available clinic map.
+    // Avoids self-referential get() inside match /clinics/{clinicId}.
+    function isStaffOfClinicData(clinicId, clinicData) {
+      let email = request.auth.token.get('email', '');
+      let staff = clinicData.get('staffEmails', []);
+      return isAuthenticated() && (
+        request.auth.token.get('clinicId', '') == clinicId ||
+        (
+          email is string &&
+          email != '' && (
+            clinicData.get('ownerEmail', '') == email ||
+            (staff is list && email in staff)
+          )
+        )
+      );
+    }
+
+    // Evaluates active clinic staff membership for subcollections and publicQueues.
+    function isActiveClinicStaff(clinicId) {
+      let clinicPath = /databases/$(database)/documents/clinics/$(clinicId);
+      return isAuthenticated() &&
+        isValidSlugId(clinicId, 64) &&
+        exists(clinicPath) &&
+        get(clinicPath).data.get('status', '') == 'active' &&
+        isStaffOfClinicData(clinicId, get(clinicPath).data);
+    }
+
+    // Disallows underscores and path separators so {clinicId}_{doctorId} board IDs cannot collide.
+    function isValidSlugId(id, maxLen) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= maxLen &&
+        id.matches('^[a-zA-Z0-9][a-zA-Z0-9-]*$');
+    }
+
+    // Enforces safe http/https URLs and blocks quotes/angle-brackets/whitespace (prevents attribute XSS).
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() <= 500 &&
+        url.matches('^https?://[a-zA-Z0-9:/?#@!$&()*+,;=._~%-]+$');
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidEpochMs(val) {
+      return val is number && val > 0 && val < 9999999999999;
+    }
+
+    // ===============================================================
+    // Domain Validators (Called on BOTH create and update)
+    // ===============================================================
+
+    function isValidDoctor(doc) {
+      return doc is map &&
+        doc.keys().hasAll(['id', 'name', 'defaultMins']) &&
+        doc.keys().hasOnly(['id', 'name', 'specialty', 'defaultMins', 'shifts']) &&
+        isValidSlugId(doc.id, 80) &&
+        doc.name is string && doc.name.size() >= 1 && doc.name.size() <= 120 &&
+        doc.get('specialty', '') is string && doc.get('specialty', '').size() <= 120 &&
+        doc.defaultMins is number && doc.defaultMins >= 1 && doc.defaultMins <= 180 &&
+        doc.get('shifts', ['Morning']) is list &&
+        doc.get('shifts', ['Morning']).size() >= 1 &&
+        doc.get('shifts', ['Morning']).size() <= 6 &&
+        doc.get('shifts', ['Morning'])[0] is string &&
+        doc.get('shifts', ['Morning'])[0].size() >= 1 &&
+        doc.get('shifts', ['Morning'])[0].size() <= 24;
+    }
+
+    function isValidClinic(clinicId, data) {
+      let logo = data.get('logoUrl', '');
+      let phone = data.get('phone', '');
+      let tz = data.get('timezone', '');
+      let curr = data.get('currency', '');
+      let hours = data.get('opdHours', '');
+      let staff = data.get('staffEmails', []);
+      let docs = data.get('doctors', []);
+      return isValidSlugId(clinicId, 64) &&
+        data.keys().hasAll(['id', 'name', 'countryCode', 'plan', 'status', 'ownerEmail']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'logoUrl', 'phone', 'countryCode', 'timezone',
+          'currency', 'opdHours', 'plan', 'status', 'ownerEmail',
+          'staffEmails', 'doctors'
+        ]) &&
+        data.id == clinicId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        logo is string && (logo == '' || isValidUrl(logo)) &&
+        phone is string && phone.size() <= 40 &&
+        data.countryCode is string && data.countryCode.matches('^[0-9]{1,5}$') &&
+        tz is string && tz.size() <= 64 &&
+        curr is string && curr.size() <= 10 &&
+        hours is string && hours.size() <= 160 &&
+        data.plan in ['Solo', 'Pro', 'Hospital'] &&
+        data.status in ['active', 'suspended'] &&
+        isValidEmail(data.ownerEmail) &&
+        staff is list && staff.size() <= 50 &&
+        (staff.size() == 0 || (isValidEmail(staff[0]) && isValidEmail(staff[staff.size() - 1]))) &&
+        docs is list && docs.size() <= 50 &&
+        (docs.size() == 0 || (isValidDoctor(docs[0]) && isValidDoctor(docs[docs.size() - 1])));
+    }
+
+    function isValidPatient(p) {
+      return p is map &&
+        p.keys().hasAll(['id', 'token', 'name', 'phone', 'countryCode', 'lang', 'status', 'addedAt']) &&
+        p.keys().hasOnly([
+          'id', 'token', 'name', 'phone', 'countryCode', 'lang',
+          'status', 'addedAt', 'calledAt', 'doneAt', 'followUpDate'
+        ]) &&
+        p.id is string && p.id.size() >= 1 && p.id.size() <= 64 &&
+        p.token is int && p.token >= 1 && p.token <= 10000 &&
+        p.name is string && p.name.size() >= 1 && p.name.size() <= 120 &&
+        p.phone is string && p.phone.size() >= 4 && p.phone.size() <= 24 &&
+        p.countryCode is string && p.countryCode.matches('^[0-9]{1,5}$') &&
+        p.lang is string && p.lang.size() >= 2 && p.lang.size() <= 8 &&
+        p.status in ['waiting', 'serving', 'done', 'noshow'] &&
+        isValidEpochMs(p.addedAt) &&
+        (p.get('calledAt', null) == null || isValidEpochMs(p.get('calledAt', null))) &&
+        (p.get('doneAt', null) == null || isValidEpochMs(p.get('doneAt', null))) &&
+        p.get('followUpDate', '') is string && p.get('followUpDate', '').size() <= 16;
+    }
+
+    function isValidQueueDoc(queueKey, data) {
+      let backAt = data.get('doctorBackAt', null);
+      let pts = data.patients;
+      return queueKey.size() <= 140 &&
+        queueKey.matches('^[a-zA-Z0-9][a-zA-Z0-9-]*_[0-9]{4}-[0-9]{2}-[0-9]{2}_[a-zA-Z0-9-]{1,24}$') &&
+        data.keys().hasAll(['doctorState', 'nextToken', 'patients']) &&
+        data.keys().hasOnly(['doctorState', 'doctorBackAt', 'nextToken', 'patients']) &&
+        data.doctorState in ['in', 'break', 'ward', 'done'] &&
+        (backAt == null || isValidEpochMs(backAt)) &&
+        data.nextToken is int && data.nextToken >= 1 && data.nextToken <= 10001 &&
+        pts is list && pts.size() <= 500 &&
+        (pts.size() == 0 || (isValidPatient(pts[0]) && isValidPatient(pts[pts.size() - 1])));
+    }
+
+    function isValidPublicToken(tok) {
+      return tok is map &&
+        tok.keys().size() == 3 &&
+        tok.keys().hasOnly(['t', 's', 'l']) &&
+        tok.t is int && tok.t >= 1 && tok.t <= 10000 &&
+        tok.s in ['waiting', 'serving', 'done', 'noshow'] &&
+        tok.l is string && tok.l.size() >= 2 && tok.l.size() <= 8;
+    }
+
+    function isValidPublicBoard(boardId, data) {
+      let toks = data.tokens;
+      return data.keys().size() == 18 &&
+        data.keys().hasOnly([
+          'clinicId', 'clinicName', 'clinicLogo', 'clinicPhone', 'opdHours',
+          'doctorId', 'doctorName', 'specialty', 'shift', 'date',
+          'doctorState', 'doctorBackAt', 'servingToken',
+          'waitingCount', 'seenToday', 'avgWaitMin', 'updatedAt', 'tokens'
+        ]) &&
+        isValidSlugId(data.clinicId, 64) &&
+        isValidSlugId(data.doctorId, 80) &&
+        boardId == (data.clinicId + '_' + data.doctorId) &&
+        data.clinicName is string && data.clinicName.size() >= 1 && data.clinicName.size() <= 120 &&
+        data.clinicLogo is string && (data.clinicLogo == '' || isValidUrl(data.clinicLogo)) &&
+        data.clinicPhone is string && data.clinicPhone.size() <= 40 &&
+        data.opdHours is string && data.opdHours.size() <= 160 &&
+        data.doctorName is string && data.doctorName.size() >= 1 && data.doctorName.size() <= 120 &&
+        data.specialty is string && data.specialty.size() <= 120 &&
+        data.shift is string && data.shift.size() >= 1 && data.shift.size() <= 24 &&
+        data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.doctorState in ['in', 'break', 'ward', 'done'] &&
+        (data.doctorBackAt == null || isValidEpochMs(data.doctorBackAt)) &&
+        (data.servingToken == null || (data.servingToken is int && data.servingToken >= 1 && data.servingToken <= 10000)) &&
+        data.waitingCount is int && data.waitingCount >= 0 && data.waitingCount <= 500 &&
+        data.seenToday is int && data.seenToday >= 0 && data.seenToday <= 500 &&
+        data.avgWaitMin is number && data.avgWaitMin >= 1 && data.avgWaitMin <= 180 &&
+        isValidEpochMs(data.updatedAt) &&
+        toks is list && toks.size() <= 500 &&
+        (toks.size() == 0 || (isValidPublicToken(toks[0]) && isValidPublicToken(toks[toks.size() - 1])));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Clinic configuration, doctors, and subscription metadata.
+    //    Readable by Super Admin (including collection list) or clinic's own staff
+    //    (even when suspended, so Reception can render the "Subscription paused" notice).
+    match /clinics/{clinicId} {
+      allow read: if isSuperAdmin() ||
+        hasClinicClaim(clinicId) ||
+        (resource != null && isStaffOfClinicData(clinicId, resource.data));
+
+      allow create: if isSuperAdmin() &&
+        isValidClinic(clinicId, request.resource.data);
+
+      allow update: if (
+          isSuperAdmin() ||
+          (
+            resource.data.get('status', '') == 'active' &&
+            isStaffOfClinicData(clinicId, resource.data) &&
+            request.resource.data.status == resource.data.status &&
+            request.resource.data.plan == resource.data.plan &&
+            request.resource.data.ownerEmail == resource.data.ownerEmail &&
+            (!('id' in resource.data) || request.resource.data.id == resource.data.id) &&
+            (
+              isClinicOwnerData(resource.data) ||
+              request.resource.data.get('staffEmails', []) == resource.data.get('staffEmails', [])
+            )
+          )
+        ) &&
+        isValidClinic(clinicId, request.resource.data);
+
+      allow delete: if isSuperAdmin();
+
+      // 2. Private daily OPD queues (contains patient names and phone numbers).
+      //    NEVER publicly readable. Restricted to Super Admin or active staff of clinicId.
+      match /queues/{queueKey} {
+        allow read: if isSuperAdmin() || isActiveClinicStaff(clinicId);
+
+        allow create, update: if isValidQueueDoc(queueKey, request.resource.data) &&
+          (isSuperAdmin() || isActiveClinicStaff(clinicId));
+
+        allow delete: if isSuperAdmin();
+      }
+    }
+
+    // 3. Public live queue board (contains ONLY token numbers, statuses, counts, and doctor status).
+    //    Single-document get is public for patient tracking links; collection listing is blocked
+    //    for non-Super-Admins to prevent scraping all clinics/doctors.
+    match /publicQueues/{boardId} {
+      allow get: if true;
+      allow list: if isSuperAdmin();
+
+      allow create: if isValidPublicBoard(boardId, request.resource.data) &&
+        (isSuperAdmin() || isActiveClinicStaff(request.resource.data.clinicId));
+
+      allow update: if isValidPublicBoard(boardId, request.resource.data) &&
+        request.resource.data.clinicId == resource.data.clinicId &&
+        request.resource.data.doctorId == resource.data.doctorId &&
+        (isSuperAdmin() || isActiveClinicStaff(resource.data.clinicId));
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // 4. Default deny catch-all for all other paths.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

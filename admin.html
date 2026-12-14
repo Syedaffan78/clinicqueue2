@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F6F2E9">
+<title>Settings & Admin · QueueFlow Clinic</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .stack { display: flex; flex-direction: column; gap: 12px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .item-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 13px 16px; border-radius: 18px;
+    background: rgba(255,255,255,0.75); border: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .item-title { font-size: 15px; font-weight: 700; }
+  .item-sub { font-size: 12.5px; color: var(--ink-muted); margin-top: 2px; }
+  .login-wrap { min-height: 100dvh; display: grid; place-items: center; padding: 20px; }
+  .login-card { width: 100%; max-width: 400px; }
+  .err-msg { font-size: 13px; color: var(--danger); font-weight: 600; min-height: 18px; }
+</style>
+</head>
+<body>
+
+<div id="loginView" class="login-wrap">
+  <div class="card login-card stack">
+    <div class="brand">
+      <div class="brand-mark">Q</div>
+      <div class="brand-text">
+        <div class="brand-title">QueueFlow Admin</div>
+        <div class="brand-sub">Owner & Super Admin</div>
+      </div>
+    </div>
+    <p style="margin:0;font-size:14px;color:var(--ink-soft);">Sign in to edit clinic settings, doctors, or manage hospital accounts.</p>
+    <form id="loginForm" class="stack">
+      <div class="field">
+        <label for="loginEmail">Email</label>
+        <input id="loginEmail" class="input" type="email" required>
+      </div>
+      <div class="field">
+        <label for="loginPass">Password</label>
+        <input id="loginPass" class="input" type="password" required>
+      </div>
+      <div id="loginErr" class="err-msg"></div>
+      <button type="submit" class="btn btn-primary" id="loginBtn">Sign in</button>
+      <button type="button" class="btn btn-soft" id="demoEnterBtn" hidden>Open Live Demo Admin</button>
+    </form>
+  </div>
+</div>
+
+<div id="appView" hidden>
+  <header class="topbar-wrap">
+    <nav class="topbar" aria-label="Admin navigation">
+      <div class="brand">
+        <div class="brand-mark">Q</div>
+        <div class="brand-text">
+          <div class="brand-title">Settings & Admin</div>
+          <div class="brand-sub" id="userEmailLabel">Manage clinics & doctors</div>
+        </div>
+      </div>
+      <div class="nav-actions">
+        <a class="btn btn-sm" href="index.html">Reception Desk</a>
+        <a class="btn btn-sm" href="manual.html">Manual</a>
+        <button class="btn btn-sm" id="logoutBtn" type="button">Sign out</button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div class="row-between" style="margin-bottom:14px;">
+      <div class="seg" id="adminTabs">
+        <button type="button" data-tab="owner" class="active">Clinic Settings</button>
+        <button type="button" data-tab="super" id="superTabBtn" hidden>Super Admin</button>
+      </div>
+      <select id="clinicPicker" class="select" style="width:auto;min-width:210px;border-radius:999px;" hidden></select>
+    </div>
+
+    <!-- Hospital Owner Settings -->
+    <div id="ownerPanel" class="desk-grid">
+      <section class="card">
+        <div class="eyebrow">Clinic Branding & Region</div>
+        <form id="clinicForm" class="stack" style="margin-top:12px;">
+          <div class="field">
+            <label for="cName">Clinic / Hospital name</label>
+            <input id="cName" class="input" required>
+          </div>
+          <div class="field">
+            <label for="cLogo">Logo image URL (optional)</label>
+            <input id="cLogo" class="input" type="url" placeholder="https://...">
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="cPhone">Public phone (tap-to-call)</label>
+              <input id="cPhone" class="input" placeholder="+44 20 7946 0192">
+            </div>
+            <div class="field">
+              <label for="cCountry">Default WhatsApp dial code</label>
+              <select id="cCountry" class="select"></select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="cTz">Timezone</label>
+              <input id="cTz" class="input" placeholder="Europe/London or Asia/Kolkata">
+            </div>
+            <div class="field">
+              <label for="cHours">OPD hours</label>
+              <input id="cHours" class="input" placeholder="9:00 AM - 1:00 PM · 5:00 PM - 8:00 PM">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary">Save Clinic Settings</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="eyebrow">Doctors & Wait Defaults</div>
+        <div id="doctorsList" class="stack" style="margin-top:12px;"></div>
+        <hr style="border:0;border-top:1px solid var(--border);margin:16px 0;">
+        <form id="addDocForm" class="stack">
+          <div class="eyebrow">Add a Doctor</div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="dName">Doctor name</label>
+              <input id="dName" class="input" placeholder="Dr. Sarah Lin" required>
+            </div>
+            <div class="field">
+              <label for="dSpec">Specialty</label>
+              <input id="dSpec" class="input" placeholder="Dermatology">
+            </div>
+          </div>
+          <div class="field">
+            <label for="dMins">Default minutes per patient (used before 3 patients are seen)</label>
+            <input id="dMins" class="input" type="number" min="2" max="60" value="10" required>
+          </div>
+          <button type="submit" class="btn btn-soft">Add Doctor</button>
+        </form>
+      </section>
+    </div>
+
+    <!-- Super Admin Panel -->
+    <div id="superPanel" class="desk-grid" hidden>
+      <section class="card">
+        <div class="row-between">
+          <span class="eyebrow">All Hospitals</span>
+          <span class="pill" id="clinicCountPill">0 clinics</span>
+        </div>
+        <div id="allClinicsList" class="stack" style="margin-top:12px;"></div>
+      </section>
+
+      <section class="card">
+        <div class="eyebrow">Onboard New Hospital (60 seconds)</div>
+        <form id="newClinicForm" class="stack" style="margin-top:12px;">
+          <div class="field">
+            <label for="ncName">Hospital name</label>
+            <input id="ncName" class="input" placeholder="Sunrise Medical Clinic" required>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="ncSlug">Short URL ID (slug)</label>
+              <input id="ncSlug" class="input" placeholder="sunrise-medical" required pattern="[a-z0-9-]+">
+            </div>
+            <div class="field">
+              <label for="ncPlan">Plan</label>
+              <select id="ncPlan" class="select">
+                <option value="Solo">Solo (1 doctor)</option>
+                <option value="Pro">Pro (up to 3 doctors)</option>
+                <option value="Hospital">Hospital (unlimited)</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="ncCountry">Country dial code</label>
+              <select id="ncCountry" class="select"></select>
+            </div>
+            <div class="field">
+              <label for="ncTz">Timezone</label>
+              <input id="ncTz" class="input" value="UTC" placeholder="America/New_York">
+            </div>
+          </div>
+          <div class="field">
+            <label for="ncOwner">Owner login email</label>
+            <input id="ncOwner" class="input" type="email" placeholder="owner@hospital.com" required>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="ncDoc">First doctor name</label>
+              <input id="ncDoc" class="input" placeholder="Dr. Alex Rivera" required>
+            </div>
+            <div class="field">
+              <label for="ncSpec">Specialty</label>
+              <input id="ncSpec" class="input" placeholder="General Physician">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary">Create Hospital Account</button>
+        </form>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script type="module">
+import { COUNTRY_CODES } from './config.js';
+import { Store, getPatientTrackUrl } from './js/store.js';
+
+const $ = id => document.getElementById(id);
+let toastTimer;
+function toast(msg) {
+  $('toast').textContent = msg;
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2400);
+}
+
+const countryOpts = COUNTRY_CODES.map(c => `<option value="${c.code}">${c.label}</option>`).join('');
+$('cCountry').innerHTML = countryOpts;
+$('ncCountry').innerHTML = countryOpts;
+
+let user = null;
+let clinics = [];
+let clinic = null;
+
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function renderOwner() {
+  if (!clinic) return;
+  $('cName').value = clinic.name || '';
+  $('cLogo').value = clinic.logoUrl || '';
+  $('cPhone').value = clinic.phone || '';
+  $('cCountry').value = clinic.countryCode || '91';
+  $('cTz').value = clinic.timezone || '';
+  $('cHours').value = clinic.opdHours || '';
+
+  const docs = clinic.doctors || [];
+  $('doctorsList').innerHTML = docs.length ? docs.map(d => {
+    const link = getPatientTrackUrl(clinic.id, d.id, '', 'en');
+    return `
+      <div class="item-row">
+        <div>
+          <div class="item-title">${esc(d.name)}</div>
+          <div class="item-sub">${esc(d.specialty || 'OPD')} · Default ${d.defaultMins || 10} min/patient</div>
+        </div>
+        <div class="row">
+          <button type="button" class="btn btn-sm" data-copy="${esc(link)}">Copy Tracker Link</button>
+          ${docs.length > 1 ? `<button type="button" class="btn btn-sm btn-danger" data-del-doc="${esc(d.id)}">Remove</button>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('') : `<div style="color:var(--ink-muted);font-size:14px;">No doctors added yet.</div>`;
+}
+
+function renderSuper() {
+  $('clinicCountPill').textContent = `${clinics.length} clinic${clinics.length === 1 ? '' : 's'}`;
+  $('allClinicsList').innerHTML = clinics.map(c => {
+    const active = c.status !== 'suspended';
+    return `
+      <div class="item-row">
+        <div>
+          <div class="item-title">${esc(c.name)} <span class="pill" style="margin-left:6px;padding:3px 9px;font-size:11.5px;">${esc(c.plan || 'Solo')}</span></div>
+          <div class="item-sub">ID: ${esc(c.id)} · ${(c.doctors || []).length} doctor(s) · ${esc(c.ownerEmail || '—')}</div>
+        </div>
+        <div class="row">
+          <span class="pill ${active ? 'ok' : 'danger'}"><span class="dot"></span>${active ? 'Active' : 'Paused'}</span>
+          <button type="button" class="btn btn-sm ${active ? 'btn-danger' : 'btn-primary'}" data-toggle="${esc(c.id)}">
+            ${active ? 'Pause' : 'Activate'}
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function refresh() {
+  if (user?.isSuperAdmin || Store.isDemo()) {
+    clinics = await Store.listClinics();
+    $('superTabBtn').hidden = false;
+    $('clinicPicker').hidden = clinics.length <= 1;
+    $('clinicPicker').innerHTML = clinics.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+    clinic = clinics.find(c => c.id === clinic?.id) || clinics[0] || null;
+    if (clinic) $('clinicPicker').value = clinic.id;
+    renderSuper();
+  } else {
+    clinic = await Store.getClinic(user?.clinicId);
+    $('superTabBtn').hidden = true;
+  }
+  renderOwner();
+}
+
+$('clinicPicker').addEventListener('change', e => {
+  clinic = clinics.find(c => c.id === e.target.value) || null;
+  renderOwner();
+});
+
+$('adminTabs').addEventListener('click', e => {
+  const btn = e.target.closest('[data-tab]');
+  if (!btn) return;
+  const tab = btn.dataset.tab;
+  document.querySelectorAll('#adminTabs button').forEach(b => b.classList.toggle('active', b === btn));
+  $('ownerPanel').hidden = tab !== 'owner';
+  $('superPanel').hidden = tab !== 'super';
+});
+
+$('clinicForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!clinic) return;
+  clinic = {
+    ...clinic,
+    name: $('cName').value.trim(),
+    logoUrl: $('cLogo').value.trim(),
+    phone: $('cPhone').value.trim(),
+    countryCode: $('cCountry').value,
+    timezone: $('cTz').value.trim(),
+    opdHours: $('cHours').value.trim()
+  };
+  await Store.saveClinic(clinic);
+  await refresh();
+  toast('Clinic settings saved');
+});
+
+$('addDocForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!clinic) return;
+  const name = $('dName').value.trim();
+  const specialty = $('dSpec').value.trim();
+  const defaultMins = Math.max(2, Number($('dMins').value || 10));
+  const id = 'dr-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + Date.now().toString(36).slice(-3);
+  clinic.doctors = [...(clinic.doctors || []), { id, name, specialty, defaultMins, shifts: ['Morning', 'Evening'] }];
+  await Store.saveClinic(clinic);
+  $('dName').value = '';
+  $('dSpec').value = '';
+  await refresh();
+  toast(`${name} added`);
+});
+
+$('doctorsList').addEventListener('click', async e => {
+  const copyBtn = e.target.closest('[data-copy]');
+  if (copyBtn) {
+    try { await navigator.clipboard.writeText(copyBtn.dataset.copy); toast('Live tracker link copied'); } catch (_) {}
+    return;
+  }
+  const delBtn = e.target.closest('[data-del-doc]');
+  if (delBtn && clinic) {
+    clinic.doctors = (clinic.doctors || []).filter(d => d.id !== delBtn.dataset.delDoc);
+    await Store.saveClinic(clinic);
+    await refresh();
+    toast('Doctor removed');
+  }
+});
+
+$('allClinicsList').addEventListener('click', async e => {
+  const btn = e.target.closest('[data-toggle]');
+  if (!btn) return;
+  const target = clinics.find(c => c.id === btn.dataset.toggle);
+  if (!target) return;
+  target.status = target.status === 'suspended' ? 'active' : 'suspended';
+  await Store.saveClinic(target);
+  await refresh();
+  toast(`${target.name} is now ${target.status === 'active' ? 'Active' : 'Paused'}`);
+});
+
+$('newClinicForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const id = $('ncSlug').value.trim().toLowerCase();
+  const name = $('ncName').value.trim();
+  const docName = $('ncDoc').value.trim();
+  const newClinic = {
+    id,
+    name,
+    logoUrl: '',
+    phone: '',
+    countryCode: $('ncCountry').value,
+    timezone: $('ncTz').value.trim() || 'UTC',
+    opdHours: '9:00 AM - 1:00 PM · 5:00 PM - 8:00 PM',
+    plan: $('ncPlan').value,
+    status: 'active',
+    ownerEmail: $('ncOwner').value.trim(),
+    staffEmails: [],
+    doctors: [{
+      id: 'dr-' + docName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+      name: docName,
+      specialty: $('ncSpec').value.trim() || 'General',
+      defaultMins: 10,
+      shifts: ['Morning', 'Evening']
+    }]
+  };
+  await Store.saveClinic(newClinic);
+  $('newClinicForm').reset();
+  clinic = newClinic;
+  await refresh();
+  toast(`${name} created`);
+});
+
+// Auth
+$('demoEnterBtn').hidden = !Store.isDemo();
+$('demoEnterBtn').addEventListener('click', async () => {
+  user = await Store.signIn('demo@cedarhealth.example', 'demo');
+  showApp();
+});
+
+$('loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('loginErr').textContent = '';
+  $('loginBtn').disabled = true;
+  try {
+    user = await Store.signIn($('loginEmail').value.trim(), $('loginPass').value);
+    showApp();
+  } catch (err) {
+    $('loginErr').textContent = err.message || 'Sign in failed.';
+  } finally {
+    $('loginBtn').disabled = false;
+  }
+});
+
+$('logoutBtn').addEventListener('click', async () => {
+  await Store.signOut();
+  $('appView').hidden = true;
+  $('loginView').hidden = false;
+});
+
+async function showApp() {
+  $('loginView').hidden = true;
+  $('appView').hidden = false;
+  $('userEmailLabel').textContent = user?.email || 'Admin';
+  await refresh();
+}
+
+Store.onAuth(u => {
+  if (u) { user = u; showApp(); }
+  else { $('appView').hidden = true; $('loginView').hidden = false; }
+});
+</script>
+</body>
+</html>

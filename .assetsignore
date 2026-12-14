@@ -1,0 +1,11 @@
+.git
+.wrangler
+node_modules
+worker
+wrangler.toml
+firestore.rules
+firestore.indexes.json
+firebase.json
+.firebaserc
+.assetsignore
+*.log

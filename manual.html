@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F6F2E9">
+<title>User Manual · QueueFlow Clinic</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .manual-grid { max-width: 780px; margin: 0 auto; padding: 12px 14px 48px; }
+  .step-num {
+    display: inline-grid; place-items: center; width: 28px; height: 28px;
+    border-radius: 50%; background: var(--accent); color: #fff;
+    font-size: 13px; font-weight: 700; margin-right: 8px;
+  }
+  .manual-card h2 { display: flex; align-items: center; margin: 0 0 10px; font-size: 18px; letter-spacing: -0.01em; }
+  .manual-card p, .manual-card li { font-size: 14.5px; color: var(--ink-soft); line-height: 1.6; }
+  .manual-card ol, .manual-card ul { margin: 6px 0 0; padding-left: 20px; }
+  .manual-card b { color: var(--ink); }
+</style>
+</head>
+<body>
+  <header class="topbar-wrap">
+    <nav class="topbar">
+      <div class="brand">
+        <div class="brand-mark">Q</div>
+        <div class="brand-text">
+          <div class="brand-title">QueueFlow Manual</div>
+          <div class="brand-sub">Quick Setup & Daily Guide</div>
+        </div>
+      </div>
+      <div class="nav-actions">
+        <a class="btn btn-sm btn-primary" href="index.html">Open Reception</a>
+        <a class="btn btn-sm" href="admin.html">Settings</a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="manual-grid">
+    <section class="card manual-card">
+      <div class="eyebrow">Welcome</div>
+      <h1 style="margin:6px 0 8px;font-size:24px;letter-spacing:-0.02em;">How to use your live clinic queue</h1>
+      <p style="margin:0;">Everything runs in the browser — no app download needed for reception or patients. Follow these 5 short steps to go live in under 5 minutes.</p>
+    </section>
+
+    <section class="card manual-card">
+      <h2><span class="step-num">1</span>First-time clinic setup</h2>
+      <ol>
+        <li>Open <b>Settings</b> and sign in with the email and password provided after purchase.</li>
+        <li>Enter your <b>Clinic Name</b>, <b>Logo URL</b> (optional), <b>Public Phone</b> (so patients can tap to call), <b>Country Dial Code</b>, <b>Timezone</b>, and <b>OPD Hours</b>.</li>
+        <li>Add your doctors and set each doctor's <b>Default minutes per patient</b> (for example, 10 minutes). This shows an accurate estimate even for the very first patient of the day.</li>
+      </ol>
+    </section>
+
+    <section class="card manual-card">
+      <h2><span class="step-num">2</span>Book a patient in 5 seconds</h2>
+      <ol>
+        <li>Open the <b>Reception Desk</b> and select the doctor and shift (<b>Morning</b> or <b>Evening</b>).</li>
+        <li>Type the patient's <b>Name</b> and <b>WhatsApp number</b>, pick their preferred language, and tap <b>Issue Token</b>.</li>
+        <li>Tap <b>Send on WhatsApp</b>. WhatsApp opens with the token number and live tracking link already written — just tap Send from your clinic's SIM.</li>
+      </ol>
+    </section>
+
+    <section class="card manual-card">
+      <h2><span class="step-num">3</span>Running the queue during OPD</h2>
+      <ul>
+        <li><b>Call Next:</b> Marks the current patient as Seen and calls the next waiting token. Every patient's phone updates within 1 second.</li>
+        <li><b>Not Come:</b> Skips an absent patient. If they arrive later, open the <b>Not Come</b> tab and tap <b>Bring Back</b>.</li>
+        <li><b>Undo:</b> Reverses your last action if tapped by mistake.</li>
+        <li><b>Doctor Status:</b> Tap <b>On Break</b> (pick return time), <b>In Ward</b>, or <b>Done Today</b>. The wait timer pauses automatically on every patient's screen.</li>
+      </ul>
+    </section>
+
+    <section class="card manual-card">
+      <h2><span class="step-num">4</span>What the patient sees</h2>
+      <p>When the patient taps their WhatsApp link, they see a read-only live page in their chosen language (English, Spanish, Arabic, French, Hindi, Kannada, Marathi, or Urdu). No other patient's name or phone number is ever visible.</p>
+    </section>
+
+    <section class="card manual-card">
+      <h2><span class="step-num">5</span>End of day & next-day reset</h2>
+      <ul>
+        <li>Tap <b>Day Summary</b> at the top of Reception to send a 1-tap WhatsApp summary (total booked, seen, waiting, not come, average time) to the doctor.</li>
+        <li>Tokens automatically start fresh at <b>#001</b> the next morning and for each shift.</li>
+        <li><b>Wi-Fi drop?</b> Keep working — Firestore offline cache saves changes on the device and syncs automatically when internet returns.</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

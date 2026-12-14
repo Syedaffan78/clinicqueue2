@@ -1,11 +1,11 @@
 {
-  "name": "OPD queue",
-  "short_name": "My token",
+  "name": "QueueFlow Clinic — Live OPD Tracker",
+  "short_name": "My Token",
   "start_url": "./patient.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#F7F4EA",
-  "theme_color": "#24503A",
+  "background_color": "#F6F2E9",
+  "theme_color": "#1E4D3B",
   "icons": [
     { "src": "icon-180.png", "sizes": "180x180", "type": "image/png", "purpose": "any" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
