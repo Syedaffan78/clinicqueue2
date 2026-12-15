@@ -129,6 +129,9 @@ const STORAGE_KEY = 'qf.lastToken';
 let clinicId = params.get('c') || '';
 // The day this link was issued for. Empty on links sent before this existed.
 let linkDate = params.get('dt') || '';
+// Set once the page decides this link is for a finished (or not yet started) day, so the
+// install prompt and other live-only chrome stay hidden if they fire later.
+let endedView = false;
 let doctorId = params.get('d') || '';
 let tokenNum = Number(params.get('t') || 0);
 let lang = params.get('l') || '';
@@ -421,6 +424,7 @@ function renderBoard() {
     (!linkDate && boardDate && boardDate < todayStr);
   const notStarted = Boolean(linkDate && boardDate && linkDate > boardDate);
   if (ended || notStarted) {
+    endedView = true;
     // A finished day reads as finished: one line of explanation, the clinic name and its
     // hours, and nothing that looks live. No token, no counter, no doctor status.
     $('ebNow').hidden = true;
@@ -539,12 +543,13 @@ const isStandalone = window.navigator.standalone === true || window.matchMedia('
 if (!isStandalone) {
   const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
   if (isIOS) {
-    $('installCard').hidden = false;
+    if (!endedView) $('installCard').hidden = false;
     $('installHint').innerHTML = '<b>Add to Home Screen:</b> tap Share in Safari, then choose <b>Add to Home Screen</b>.';
   }
 }
 window.addEventListener('beforeinstallprompt', e => {
   e.preventDefault();
+  if (endedView) return;
   $('installCard').hidden = false;
   $('installHint').textContent = 'Save this tracker on your phone for 1-tap access.';
   $('installBtn').hidden = false;
