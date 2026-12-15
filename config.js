@@ -26,12 +26,12 @@ export const APP_CONFIG = {
   workerUrl: ''
 };
 
+// These three names are the only plan names the product uses.
+// They must match the plan list in firestore.rules exactly, or writes are refused.
 export const PLAN_LIMITS = {
   Basic: 100,
-  Solo: 100,
   Pro: 200,
-  Ultra: 300,
-  Hospital: 300
+  Ultra: 300
 };
 
 export const COUNTRY_CODES = [

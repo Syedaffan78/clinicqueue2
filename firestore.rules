@@ -17,11 +17,19 @@ rules_version = '2';
 //      - timezone: string (optional, 0-64 chars) - IANA timezone identifier
 //      - currency: string (optional, 0-10 chars) - ISO currency code
 //      - opdHours: string (optional, 0-160 chars) - Display string for OPD timings
-//      - plan: string (required, enum: 'Solo' | 'Pro' | 'Hospital', Super Admin only) - Subscription tier
+//      - plan: string (required, enum: 'Basic' | 'Pro' | 'Ultra', Super Admin only) - Subscription tier
 //      - status: string (required, enum: 'active' | 'suspended', Super Admin only) - Account status
 //      - ownerEmail: string (required, valid email <= 254 chars, Super Admin only) - Primary owner email
 //      - staffEmails: list<string> (optional, <= 50 valid emails, Owner or Super Admin only to modify) - Reception staff emails
 //      - doctors: list<map> (optional, <= 50 doctor objects) - Clinic doctors ({ id, name, specialty, defaultMins, shifts })
+//
+// 1b. Collection: staff/{uid}
+//    Document ID: Firebase Auth uid of the hospital's login account
+//    Fields:
+//      - clinicId: string (required, valid slug, must be an existing clinic) - The hospital tag
+//      - email: string (required, valid email) - The login this tag belongs to
+//      - role: string (required, enum: 'owner' | 'staff') - Owner or reception staff
+//      - createdAt: number (required, positive epoch ms) - When the tag was written
 //
 // 2. Subcollection: clinics/{clinicId}/queues/{queueKey}
 //    Document ID: {doctorId}_{YYYY-MM-DD}_{shift} (private daily OPD queue containing patient PII)
@@ -103,6 +111,15 @@ service cloud.firestore {
         clinicData.get('ownerEmail', '') == email;
     }
 
+    // The hospital tag written by the admin onboarding action. A browser app cannot
+    // mint Firebase custom claims (that needs the Admin SDK), so the tag lives in
+    // staff/{uid}.clinicId. A clinicId custom claim still wins when one is set.
+    function staffClinicId() {
+      return isAuthenticated() ?
+        (exists(/databases/$(database)/documents/staff/$(request.auth.uid)) ?
+          get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.get('clinicId', '') : '') : '';
+    }
+
     // Evaluates clinic staff membership directly against an already-available clinic map.
     // Avoids self-referential get() inside match /clinics/{clinicId}.
     function isStaffOfClinicData(clinicId, clinicData) {
@@ -110,6 +127,7 @@ service cloud.firestore {
       let staff = clinicData.get('staffEmails', []);
       return isAuthenticated() && (
         request.auth.token.get('clinicId', '') == clinicId ||
+        staffClinicId() == clinicId ||
         (
           email is string &&
           email != '' && (
@@ -155,6 +173,15 @@ service cloud.firestore {
       return val is number && val > 0 && val < 9999999999999;
     }
 
+    function isValidStaff(data) {
+      return data.keys().hasAll(['clinicId', 'email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['clinicId', 'email', 'role', 'createdAt']) &&
+        isValidSlugId(data.clinicId, 64) &&
+        isValidEmail(data.email) &&
+        data.role in ['owner', 'staff'] &&
+        isValidEpochMs(data.createdAt);
+    }
+
     // ===============================================================
     // Domain Validators (Called on BOTH create and update)
     // ===============================================================
@@ -198,7 +225,7 @@ service cloud.firestore {
         tz is string && tz.size() <= 64 &&
         curr is string && curr.size() <= 10 &&
         hours is string && hours.size() <= 160 &&
-        data.plan in ['Solo', 'Pro', 'Hospital'] &&
+        data.plan in ['Basic', 'Pro', 'Ultra'] &&
         data.status in ['active', 'suspended'] &&
         isValidEmail(data.ownerEmail) &&
         staff is list && staff.size() <= 50 &&
@@ -345,7 +372,21 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // 4. Default deny catch-all for all other paths.
+    // 4. Hospital tag for each login account (written by the admin onboarding action).
+    //    An account can read its own tag so the app can find its hospital; only the
+    //    Super Admin can write one, and only for a clinic that exists.
+    match /staff/{uid} {
+      allow get: if isAuthenticated() && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+
+      allow create, update: if isSuperAdmin() &&
+        isValidStaff(request.resource.data) &&
+        exists(/databases/$(database)/documents/clinics/$(request.resource.data.clinicId));
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // 5. Default deny catch-all for all other paths.
     match /{document=**} {
       allow read, write: if false;
     }

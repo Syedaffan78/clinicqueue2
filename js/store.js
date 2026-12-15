@@ -4,6 +4,7 @@ const LOCKOUT_KEY = 'qf.loginLock';
 const DEMO_KEY = 'qf.demo.v1';
 const DEMO_USER_KEY = 'qf.demo.user';
 const CHANNEL_NAME = 'qf-live-sync';
+const PROVISION_APP = 'qf-provisioner';
 
 export const isFirebaseConfigured = () =>
   Boolean(APP_CONFIG.firebase && APP_CONFIG.firebase.apiKey && APP_CONFIG.firebase.projectId);
@@ -143,7 +144,7 @@ function seedDemoData() {
       timezone: 'Asia/Kolkata',
       currency: 'INR',
       opdHours: '11:00 AM - 2:00 PM · 6:00 PM - 9:00 PM',
-      plan: 'Hospital',
+      plan: 'Ultra',
       status: 'active',
       ownerEmail: 'demo@alnoor.example',
       staffEmails: ['desk@alnoor.example'],
@@ -192,6 +193,29 @@ function writeDemo(state) {
     ch.postMessage({ type: 'sync', ts: Date.now() });
     ch.close();
   } catch (_) {}
+}
+
+/* ---------- Hospital tag & first password ---------- */
+// A browser app cannot mint Firebase custom claims (that needs the Admin SDK), so a
+// hospital's tag is a staff/{uid} document holding its clinicId. The onboarding action
+// writes it. A clinicId custom claim still wins when a console or script sets one.
+async function readStaffClinicId(uid) {
+  try {
+    const { db, fsMod } = await initFirebase();
+    const snap = await fsMod.getDoc(fsMod.doc(db, 'staff', uid));
+    return snap.exists() ? (snap.data().clinicId || null) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+// Readable first password for a new hospital: easy to say on the phone, long enough for Firebase.
+export function generatePassword() {
+  const words = ['amber', 'bridge', 'cedar', 'delta', 'ember', 'falcon', 'garden', 'harbor',
+    'indigo', 'juniper', 'kettle', 'lumen', 'maple', 'nectar', 'onyx', 'pepper',
+    'quartz', 'river', 'summit', 'tulip', 'umber', 'velvet', 'willow', 'yonder'];
+  const pick = () => words[Math.floor(Math.random() * words.length)];
+  return `${pick()}-${pick()}-${1000 + Math.floor(Math.random() * 9000)}`;
 }
 
 /* ---------- Unified Store ---------- */
@@ -246,14 +270,19 @@ export const Store = {
       if (!user) return cb(null);
       const tokenRes = await user.getIdTokenResult();
       const claims = tokenRes.claims || {};
-      const isSuper = claims.superAdmin === true ||
-        (APP_CONFIG.superAdminEmails || []).includes(user.email) ||
-        await probeSuperAdmin();
+      const claimSuper = claims.superAdmin === true ||
+        (APP_CONFIG.superAdminEmails || []).includes(user.email);
+      // Look up the hospital tag and the super-admin probe together, so the page
+      // waits once instead of twice.
+      const [tagClinicId, probed] = await Promise.all([
+        claims.clinicId ? Promise.resolve(claims.clinicId) : readStaffClinicId(user.uid),
+        claimSuper ? Promise.resolve(false) : probeSuperAdmin()
+      ]);
       cb({
         uid: user.uid,
         email: user.email,
-        clinicId: claims.clinicId || null,
-        isSuperAdmin: isSuper
+        clinicId: tagClinicId || null,
+        isSuperAdmin: claimSuper || probed
       });
     });
   },
@@ -280,13 +309,17 @@ export const Store = {
       clearLoginLockout();
       const tokenRes = await cred.user.getIdTokenResult();
       const claims = tokenRes.claims || {};
+      const claimSuper = claims.superAdmin === true ||
+        (APP_CONFIG.superAdminEmails || []).includes(cred.user.email);
+      const [tagClinicId, probed] = await Promise.all([
+        claims.clinicId ? Promise.resolve(claims.clinicId) : readStaffClinicId(cred.user.uid),
+        claimSuper ? Promise.resolve(false) : probeSuperAdmin()
+      ]);
       return {
         uid: cred.user.uid,
         email: cred.user.email,
-        clinicId: claims.clinicId || null,
-        isSuperAdmin: claims.superAdmin === true ||
-          (APP_CONFIG.superAdminEmails || []).includes(cred.user.email) ||
-          await probeSuperAdmin()
+        clinicId: tagClinicId || null,
+        isSuperAdmin: claimSuper || probed
       };
     } catch (err) {
       const res = recordFailedLogin();
@@ -323,6 +356,63 @@ export const Store = {
     const { db, fsMod } = await initFirebase();
     const snap = await fsMod.getDoc(fsMod.doc(db, 'clinics', clinicId));
     return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+  },
+
+  // One admin action for one hospital: create its login, tag the account with its
+  // clinicId, and write its clinic record. A second Firebase app is used so the
+  // admin's own session is never disturbed by the account being created.
+  async provisionHospital(clinic, ownerEmail, password) {
+    const email = String(ownerEmail || '').trim();
+
+    if (this.isDemo()) {
+      const state = readDemo();
+      state.clinics[clinic.id] = clinic;
+      writeDemo(state);
+      return { uid: 'demo-owner', email };
+    }
+
+    const appMod = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js');
+    const authMod = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js');
+    await initFirebase();
+
+    let secondary;
+    try {
+      secondary = appMod.getApp(PROVISION_APP);
+    } catch (_) {
+      secondary = appMod.initializeApp(APP_CONFIG.firebase, PROVISION_APP);
+    }
+    const secondaryAuth = authMod.getAuth(secondary);
+
+    let cred;
+    try {
+      cred = await authMod.createUserWithEmailAndPassword(secondaryAuth, email, password);
+    } catch (err) {
+      const code = String((err && err.code) || '');
+      if (code.includes('email-already-in-use')) {
+        throw new Error('That email already has a login here. Use a new email, or reset that account.');
+      }
+      if (code.includes('weak-password')) throw new Error('Password is too weak. Use 6 characters or more.');
+      if (code.includes('invalid-email')) throw new Error('That owner email does not look right.');
+      throw new Error('Could not create the login: ' + ((err && err.message) || code || 'unknown error'));
+    }
+
+    try {
+      await this.saveClinic(clinic);
+      const { db, fsMod } = await initFirebase();
+      await fsMod.setDoc(fsMod.doc(db, 'staff', cred.user.uid), {
+        clinicId: clinic.id,
+        email,
+        role: 'owner',
+        createdAt: Date.now()
+      });
+      return { uid: cred.user.uid, email };
+    } catch (err) {
+      // Roll the half-made login back so the same email can be used again.
+      try { await authMod.deleteUser(cred.user); } catch (_) {}
+      throw new Error('Login was made but the hospital record failed: ' + ((err && err.message) || 'permission denied'));
+    } finally {
+      try { await authMod.signOut(secondaryAuth); } catch (_) {}
+    }
   },
 
   async saveClinic(clinic) {

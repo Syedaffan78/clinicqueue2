@@ -74,7 +74,7 @@
 <body>
 
 <!-- Login Screen -->
-<div id="loginView" class="login-wrap">
+<div id="loginView" class="login-wrap" hidden>
   <div class="card login-card">
     <div class="brand">
       <div class="brand-mark">Q</div>
@@ -476,7 +476,14 @@ async function loadClinicContext(selectedId) {
     clinic = clinics.find(c => c.id === selectedId) || clinics[0] || null;
     if (clinic) $('clinicSelect').value = clinic.id;
   } else {
-    clinic = await Store.getClinic(selectedId || currentUser?.clinicId);
+    clinic = currentUser?.clinicId ? await Store.getClinic(currentUser.clinicId) : null;
+    if (!clinic) {
+      $('appView').hidden = true;
+      $('loginView').hidden = false;
+      $('loginErr').textContent = 'This login is not attached to a hospital yet. Ask your administrator.';
+      await Store.signOut();
+      return;
+    }
   }
   populateDoctors();
   syncShiftButtons();
@@ -697,6 +704,11 @@ Store.onAuth(user => {
     $('loginView').hidden = false;
   }
 });
+
+// Safety net: if auth state never resolves, still show the sign-in screen.
+setTimeout(() => {
+  if ($('loginView').hidden && $('appView').hidden) $('loginView').hidden = false;
+}, 6000);
 </script>
 </body>
 </html>

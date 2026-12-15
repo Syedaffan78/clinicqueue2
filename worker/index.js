@@ -69,6 +69,9 @@ export default {
 
       const appBase = (env.APP_BASE_URL || 'https://your-domain.pages.dev').replace(/\/$/, '');
 
+      // Only the three plan names the product sells; anything else would be refused by the rules.
+      const plan = ['Basic', 'Pro', 'Ultra'].includes(String(body.plan || '')) ? String(body.plan) : 'Basic';
+
       // When FIREBASE_PROJECT_ID and FIREBASE_REST_TOKEN are configured in Worker secrets,
       // write the clinic document directly to Firestore.
       if (env.FIREBASE_PROJECT_ID && env.FIREBASE_REST_TOKEN) {
@@ -80,7 +83,7 @@ export default {
             ownerEmail: { stringValue: String(body.ownerEmail) },
             countryCode: { stringValue: String(body.countryCode || '1') },
             timezone: { stringValue: String(body.timezone || 'UTC') },
-            plan: { stringValue: String(body.plan || 'Solo') },
+            plan: { stringValue: plan },
             status: { stringValue: 'active' },
             opdHours: { stringValue: '9:00 AM - 1:00 PM · 5:00 PM - 8:00 PM' }
           }

@@ -29,7 +29,7 @@
 </head>
 <body>
 
-<div id="loginView" class="login-wrap">
+<div id="loginView" class="login-wrap" hidden>
   <div class="card login-card stack">
     <div class="brand">
       <div class="brand-mark">Q</div>
@@ -189,6 +189,14 @@
             <label for="ncOwner">Owner login email</label>
             <input id="ncOwner" class="input" type="email" placeholder="owner@hospital.com" required>
           </div>
+          <div class="field">
+            <label for="ncPass">Login password (shown once)</label>
+            <div class="row">
+              <input id="ncPass" class="input" style="flex:1;min-width:180px;" readonly>
+              <button type="button" class="btn btn-sm" id="ncGen">New</button>
+            </div>
+            <div class="item-sub">Send this to the hospital. It is not shown again.</div>
+          </div>
           <div class="grid-2">
             <div class="field">
               <label for="ncDoc">First doctor name</label>
@@ -201,6 +209,11 @@
           </div>
           <button type="submit" class="btn btn-primary">Create Hospital Account</button>
         </form>
+        <div id="provisionResult" class="stack" hidden style="margin-top:14px;padding:13px 16px;border-radius:18px;background:rgba(30,77,59,0.07);border:1px solid var(--border);">
+          <div class="eyebrow">Hospital ready</div>
+          <div id="provisionSummary" class="item-sub" style="font-size:13px;line-height:1.7;"></div>
+          <button type="button" class="btn btn-sm" id="copyProvision">Copy login details</button>
+        </div>
       </section>
     </div>
   </main>
@@ -210,7 +223,7 @@
 
 <script type="module">
 import { COUNTRY_CODES } from './config.js';
-import { Store, getPatientTrackUrl } from './js/store.js';
+import { Store, getPatientTrackUrl, generatePassword } from './js/store.js';
 
 const $ = id => document.getElementById(id);
 let toastTimer;
@@ -267,7 +280,7 @@ function renderSuper() {
     return `
       <div class="item-row">
         <div>
-          <div class="item-title">${esc(c.name)} <span class="pill" style="margin-left:6px;padding:3px 9px;font-size:11.5px;">${esc(c.plan || 'Solo')}</span></div>
+          <div class="item-title">${esc(c.name)} <span class="pill" style="margin-left:6px;padding:3px 9px;font-size:11.5px;">${esc(c.plan || 'Basic')}</span></div>
           <div class="item-sub">ID: ${esc(c.id)} · ${(c.doctors || []).length} doctor(s) · ${esc(c.ownerEmail || '—')}</div>
         </div>
         <div class="row">
@@ -290,14 +303,20 @@ async function refresh() {
   if (user?.isSuperAdmin || Store.isDemo()) {
     clinics = await Store.listClinics();
     $('superTabBtn').hidden = false;
-    $('clinicPicker').hidden = clinics.length <= 1;
+    $('clinicPicker').hidden = clinics.length === 0;
     $('clinicPicker').innerHTML = clinics.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
-    clinic = clinics.find(c => c.id === clinic?.id) || clinics[0] || null;
+    clinic = clinics.find(c => c.id === (clinic?.id || user?.clinicId)) || clinics[0] || null;
     if (clinic) $('clinicPicker').value = clinic.id;
     renderSuper();
   } else {
-    clinic = await Store.getClinic(user?.clinicId);
+    clinic = user?.clinicId ? await Store.getClinic(user.clinicId) : null;
     $('superTabBtn').hidden = true;
+    // Always show the signed-in user's own clinic in the picker, never an empty one.
+    $('clinicPicker').hidden = !clinic;
+    $('clinicPicker').innerHTML = clinic ? `<option value="${esc(clinic.id)}">${esc(clinic.name)}</option>` : '';
+  }
+  if (!clinic) {
+    $('doctorsList').innerHTML = '<div style="color:var(--ink-muted);font-size:14px;">No hospital is attached to this login yet. Ask your administrator.</div>';
   }
   renderOwner();
 }
@@ -390,6 +409,8 @@ $('newClinicForm').addEventListener('submit', async e => {
   const id = $('ncSlug').value.trim().toLowerCase();
   const name = $('ncName').value.trim();
   const docName = $('ncDoc').value.trim();
+  const ownerEmail = $('ncOwner').value.trim();
+  const password = $('ncPass').value;
   const newClinic = {
     id,
     name,
@@ -400,7 +421,7 @@ $('newClinicForm').addEventListener('submit', async e => {
     opdHours: '9:00 AM - 1:00 PM · 5:00 PM - 8:00 PM',
     plan: $('ncPlan').value,
     status: 'active',
-    ownerEmail: $('ncOwner').value.trim(),
+    ownerEmail,
     staffEmails: [],
     doctors: [{
       id: 'dr-' + docName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
@@ -410,12 +431,39 @@ $('newClinicForm').addEventListener('submit', async e => {
       shifts: ['Morning', 'Evening']
     }]
   };
-  await Store.saveClinic(newClinic);
-  $('newClinicForm').reset();
-  clinic = newClinic;
-  await refresh();
-  toast(`${name} created`);
+  const submitBtn = e.target.querySelector('button[type=submit]');
+  submitBtn.disabled = true;
+  try {
+    await Store.provisionHospital(newClinic, ownerEmail, password);
+    const receptionUrl = new URL('index.html', window.location.href).toString();
+    $('provisionResult').hidden = false;
+    $('provisionSummary').innerHTML = `<b>${esc(name)}</b> · ${esc(newClinic.plan)}<br>` +
+      `Reception: ${esc(receptionUrl)}<br>` +
+      `Login: ${esc(ownerEmail)}<br>` +
+      `Password: <b>${esc(password)}</b>`;
+    $('copyProvision').dataset.copy = `${name} — QueueFlow Clinic\nReception: ${receptionUrl}\nLogin: ${ownerEmail}\nPassword: ${password}`;
+    $('newClinicForm').reset();
+    $('ncPass').value = generatePassword();
+    clinic = newClinic;
+    await refresh();
+    toast(`${name} created with its own login`);
+  } catch (err) {
+    toast(err.message || 'Could not create the hospital');
+  } finally {
+    submitBtn.disabled = false;
+  }
 });
+
+$('ncGen').addEventListener('click', () => { $('ncPass').value = generatePassword(); });
+
+$('copyProvision').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('copyProvision').dataset.copy || '');
+    toast('Login details copied');
+  } catch (_) {}
+});
+
+$('ncPass').value = generatePassword();
 
 // Auth
 $('demoEnterBtn').hidden = !Store.isDemo();
@@ -455,6 +503,11 @@ Store.onAuth(u => {
   if (u) { user = u; showApp(); }
   else { $('appView').hidden = true; $('loginView').hidden = false; }
 });
+
+// Safety net: if auth state never resolves, still show the sign-in screen.
+setTimeout(() => {
+  if ($('loginView').hidden && $('appView').hidden) $('loginView').hidden = false;
+}, 6000);
 </script>
 </body>
 </html>
