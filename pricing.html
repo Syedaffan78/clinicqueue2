@@ -3,23 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>QueueFlow Clinic · Plans</title>
-<meta name="description" content="Live OPD queue tracking for clinics. Patients see their token on their phone. Pick a plan and start today.">
+<title>QueueFlow Clinic · Plans & Payment</title>
+<meta name="description" content="Live OPD queue tracking for clinics. Pick a plan, pay directly via UPI or bank transfer, and get your clinic links fast.">
 <link rel="stylesheet" href="styles.css">
 <style>
-  .hero{text-align:center;padding:44px 0 22px}
-  .hero h1{font-size:clamp(28px,6vw,46px);margin:8px 0;line-height:1.1}
+  .hero{text-align:center;padding:38px 0 18px}
+  .hero h1{font-size:clamp(28px,6vw,44px);margin:8px 0;line-height:1.1}
   .hero p{color:var(--ink-soft);max-width:560px;margin:0 auto}
-  .plans{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));margin:26px 0}
-  .plan{border-radius:28px;padding:26px;cursor:pointer;border:2px solid transparent;transition:transform .2s,border-color .2s}
-  .plan:hover{transform:translateY(-3px)}
+  .plans{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin:24px 0}
+  .plan{border-radius:28px;padding:24px;cursor:pointer;border:2px solid transparent;transition:transform .2s,border-color .2s}
+  .plan:hover{transform:translateY(-2px)}
   .plan.sel{border-color:var(--accent)}
   .plan h3{margin:0 0 4px}
-  .price{font-size:34px;font-weight:700;margin:8px 0}
+  .price{font-size:32px;font-weight:700;margin:8px 0}
   .price small{font-size:14px;color:var(--ink-muted);font-weight:500}
-  .plan ul{padding-left:18px;color:var(--ink-soft);line-height:1.8;margin:10px 0 0}
-  form.card{max-width:520px;margin:0 auto 24px;display:grid;gap:12px}
-  .msg{margin-top:6px;font-size:14px}
+  .plan ul{padding-left:18px;color:var(--ink-soft);line-height:1.75;margin:10px 0 0}
+  .pay-wrap{max-width:760px;margin:0 auto 36px;display:grid;gap:16px}
+  .pay-grid{display:grid;gap:18px;grid-template-columns:1fr 1fr;align-items:start}
+  @media(max-width:680px){.pay-grid{grid-template-columns:1fr}}
+  .qr-box{text-align:center;padding:16px;border-radius:22px;background:#fff;border:1px solid var(--border)}
+  .qr-box img{width:100%;max-width:240px;height:auto;border-radius:14px;display:block;margin:0 auto}
+  .upi-row{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:12px;flex-wrap:wrap}
+  .upi-id{font-weight:700;font-size:15px;color:var(--ink);word-break:break-all}
+  .bank-list{display:grid;gap:10px}
+  .bank-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;border-radius:18px;background:rgba(255,255,255,.72);border:1px solid var(--border)}
+  .bank-label{font-size:12px;color:var(--ink-muted);display:block}
+  .bank-val{font-size:15px;font-weight:600;color:var(--ink);word-break:break-all}
+  .section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+  .section-head h2{margin:0;font-size:20px}
+  .amt-pill{display:inline-flex;align-items:center;padding:6px 14px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:15px}
+  .fields-2{display:grid;gap:12px;grid-template-columns:1fr 1fr}
+  @media(max-width:560px){.fields-2{grid-template-columns:1fr}}
+  .msg{font-size:14px;color:var(--ink-soft);margin-top:4px}
+  .done-box{text-align:center;padding:12px 4px;display:grid;gap:12px;justify-items:center}
+  .done-box pre{text-align:left;width:100%;white-space:pre-wrap;font-family:inherit;font-size:14px;background:rgba(255,255,255,.8);border:1px solid var(--border);border-radius:18px;padding:14px;margin:0}
 </style>
 </head>
 <body>
@@ -27,59 +44,175 @@
   <section class="hero">
     <span class="eyebrow">QueueFlow Clinic</span>
     <h1>No more waiting at the counter.</h1>
-    <p>Your patients get a token and a live link on WhatsApp. They see who is being called, and come only when it is their turn.</p>
+    <p>Patients get a token and a live tracking link on WhatsApp. Pick your plan, pay directly via UPI or bank transfer, and get set up fast.</p>
   </section>
 
   <section class="plans" id="plans">
-    <div class="card plan" data-plan="Basic"><h3>Basic</h3><div class="price">₹2,999<small> / month</small></div><ul><li>Up to 100 patients a day</li><li>Live patient tracker</li><li>WhatsApp links</li></ul></div>
-    <div class="card plan sel" data-plan="Pro"><h3>Pro</h3><div class="price">₹5,999<small> / month</small></div><ul><li>Up to 200 patients a day</li><li>Live patient tracker</li><li>WhatsApp links</li></ul></div>
-    <div class="card plan" data-plan="Ultra"><h3>Ultra</h3><div class="price">₹7,999<small> / month</small></div><ul><li>Up to 300 patients a day</li><li>Live patient tracker</li><li>WhatsApp links</li></ul></div>
+    <div class="card plan" data-plan="Basic" data-amt="2999">
+      <h3>Basic</h3>
+      <div class="price">₹2,999<small> / month</small></div>
+      <ul><li>Up to 100 patients a day</li><li>Live patient tracker</li><li>WhatsApp links</li></ul>
+    </div>
+    <div class="card plan sel" data-plan="Pro" data-amt="5999">
+      <h3>Pro</h3>
+      <div class="price">₹5,999<small> / month</small></div>
+      <ul><li>Up to 200 patients a day</li><li>Live patient tracker</li><li>WhatsApp links</li></ul>
+    </div>
+    <div class="card plan" data-plan="Ultra" data-amt="7999">
+      <h3>Ultra</h3>
+      <div class="price">₹7,999<small> / month</small></div>
+      <ul><li>Up to 300 patients a day</li><li>Live patient tracker</li><li>WhatsApp links</li></ul>
+    </div>
   </section>
 
-  <form class="card" id="buy">
-    <div class="field"><label for="clinicName">Hospital / clinic name</label><input class="input" id="clinicName" required maxlength="80"></div>
-    <div class="field"><label for="doctorName">First doctor name</label><input class="input" id="doctorName" required maxlength="60" placeholder="Dr. Khan"></div>
-    <div class="field"><label for="ownerEmail">Your email (this becomes your login)</label><input class="input" id="ownerEmail" type="email" required></div>
-    <button class="btn btn-primary" id="payBtn" type="submit">Pay and start</button>
-    <div class="msg" id="msg" role="status"></div>
-  </form>
+  <div class="pay-wrap">
+    <section class="card">
+      <div class="section-head">
+        <h2>Step 1 · Pay via UPI or Bank Transfer</h2>
+        <span class="amt-pill" id="amtBadge">Pro · ₹5,999 / month</span>
+      </div>
+
+      <div class="pay-grid">
+        <div class="qr-box">
+          <img src="assets/upi-qr.jpg" alt="UPI QR code for Kotak Mahindra Bank">
+          <div class="upi-row">
+            <span class="upi-id" id="upiId">99165123561@ybl</span>
+            <button class="btn btn-sm btn-soft" type="button" data-copy="99165123561@ybl">Copy</button>
+          </div>
+          <a class="btn btn-primary" id="upiDeepLink" style="width:100%;margin-top:12px;justify-content:center" href="upi://pay?pa=99165123561@ybl&amp;pn=Syed%20Affan&amp;am=5999&amp;cu=INR&amp;tn=QueueFlow%20Pro">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            Pay ₹5,999 with UPI app
+          </a>
+        </div>
+
+        <div class="bank-list">
+          <div class="bank-row">
+            <div><span class="bank-label">Account holder name</span><span class="bank-val">Syed Affan</span></div>
+            <button class="btn btn-sm" type="button" data-copy="Syed Affan">Copy</button>
+          </div>
+          <div class="bank-row">
+            <div><span class="bank-label">Bank name</span><span class="bank-val">Kotak Mahindra Bank</span></div>
+          </div>
+          <div class="bank-row">
+            <div><span class="bank-label">Account number</span><span class="bank-val">0448429814</span></div>
+            <button class="btn btn-sm" type="button" data-copy="0448429814">Copy</button>
+          </div>
+          <div class="bank-row">
+            <div><span class="bank-label">IFSC code</span><span class="bank-val">KKBK0008249</span></div>
+            <button class="btn btn-sm" type="button" data-copy="KKBK0008249">Copy</button>
+          </div>
+          <div class="bank-row">
+            <div><span class="bank-label">Account type</span><span class="bank-val">Savings</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <form class="card" id="buy" style="display:grid;gap:12px">
+      <div class="section-head" style="margin-bottom:0">
+        <h2>Step 2 · Send your details after paying</h2>
+      </div>
+      <div class="fields-2">
+        <div class="field"><label for="clinicName">Hospital / clinic name</label><input class="input" id="clinicName" required maxlength="80" placeholder="Sunrise Clinic"></div>
+        <div class="field"><label for="doctorName">First doctor name</label><input class="input" id="doctorName" required maxlength="60" placeholder="Dr. Khan"></div>
+      </div>
+      <div class="fields-2">
+        <div class="field"><label for="ownerEmail">Clinic login email</label><input class="input" id="ownerEmail" type="email" required placeholder="clinic@example.com"></div>
+        <div class="field"><label for="ownerPhone">WhatsApp number</label><input class="input" id="ownerPhone" type="tel" required maxlength="15" placeholder="9876543210"></div>
+      </div>
+      <div class="field">
+        <label for="utr">UPI UTR / Bank reference number</label>
+        <input class="input" id="utr" required minlength="6" maxlength="32" placeholder="12-digit UTR number from your payment app">
+      </div>
+      <button class="btn btn-primary" id="submitBtn" type="submit" style="justify-content:center">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+        I have paid · Send details on WhatsApp
+      </button>
+      <div class="msg" id="msg" role="status">Once we confirm your payment, we activate your clinic and send your Reception, Settings, and Manual links right away.</div>
+    </form>
+  </div>
 </main>
 
-<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script>
-let plan = 'Pro';
+const UPI_ID = '99165123561@ybl';
+const PAYEE_NAME = 'Syed Affan';
+const WA_NUMBER = '919916512356';
+let plan = 'Pro', amount = 5999;
 const $ = id => document.getElementById(id);
+
+function updatePaymentUI() {
+  const label = '₹' + amount.toLocaleString('en-IN');
+  $('amtBadge').textContent = `${plan} · ${label} / month`;
+  const deep = `upi://pay?pa=${encodeURIComponent(UPI_ID)}&pn=${encodeURIComponent(PAYEE_NAME)}&am=${amount}&cu=INR&tn=${encodeURIComponent('QueueFlow ' + plan)}`;
+  const btn = $('upiDeepLink');
+  btn.href = deep;
+  btn.lastChild.textContent = ` Pay ${label} with UPI app`;
+}
+
 document.querySelectorAll('.plan').forEach(el => el.addEventListener('click', () => {
   document.querySelectorAll('.plan').forEach(p => p.classList.remove('sel'));
-  el.classList.add('sel'); plan = el.dataset.plan;
+  el.classList.add('sel');
+  plan = el.dataset.plan;
+  amount = Number(el.dataset.amt);
+  updatePaymentUI();
 }));
 
-$('buy').addEventListener('submit', async e => {
-  e.preventDefault();
-  const btn = $('payBtn'), msg = $('msg');
-  btn.disabled = true; msg.textContent = 'Opening payment...';
+document.addEventListener('click', async e => {
+  const btn = e.target.closest('[data-copy]');
+  if (!btn) return;
   try {
-    const res = await fetch('/api/checkout', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ plan, clinicName: $('clinicName').value, doctorName: $('doctorName').value, ownerEmail: $('ownerEmail').value })
-    });
-    const o = await res.json();
-    if (!res.ok) throw new Error(o.error || 'Something went wrong');
-    new Razorpay({
-      key: o.keyId, order_id: o.orderId, amount: o.amount, currency: 'INR',
-      name: 'QueueFlow Clinic', description: plan + ' plan · 30 days',
-      prefill: { email: $('ownerEmail').value },
-      theme: { color: '#1E4D3B' },
-      handler: () => {
-        $('buy').innerHTML = '<h3>Payment received</h3><p>Check your email <b>' + $('ownerEmail').value.replace(/[<>&]/g, '') +
-          '</b>. We sent a link to set your password. Your reception link is <a href="index.html">index.html</a>. It can take up to a minute.</p>';
-      },
-      modal: { ondismiss: () => { btn.disabled = false; msg.textContent = ''; } }
-    }).open();
-  } catch (err) {
-    msg.textContent = err.message; btn.disabled = false;
-  }
+    await navigator.clipboard.writeText(btn.dataset.copy);
+    const old = btn.textContent;
+    btn.textContent = 'Copied';
+    setTimeout(() => { btn.textContent = old; }, 1400);
+  } catch (_) {}
 });
+
+$('buy').addEventListener('submit', e => {
+  e.preventDefault();
+  const clinic = $('clinicName').value.trim();
+  const doctor = $('doctorName').value.trim();
+  const email = $('ownerEmail').value.trim();
+  const phone = $('ownerPhone').value.trim();
+  const utr = $('utr').value.trim();
+  const amtText = '₹' + amount.toLocaleString('en-IN');
+
+  const text = [
+    'Hi, I paid for QueueFlow Clinic.',
+    `Plan: ${plan} (${amtText}/month)`,
+    `Clinic: ${clinic}`,
+    `Doctor: ${doctor}`,
+    `Login Email: ${email}`,
+    `WhatsApp: ${phone}`,
+    `UTR / Ref: ${utr}`,
+    'Please activate my account and share the setup links.'
+  ].join('\n');
+
+  const waUrl = `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(text)}`;
+  window.open(waUrl, '_blank', 'noopener');
+
+  const safeText = text.replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
+  $('buy').innerHTML = `
+    <div class="done-box">
+      <span class="pill ok"><span class="dot"></span>Payment details ready</span>
+      <h2 style="margin:0">You're locked in — smooth moves.</h2>
+      <p style="margin:0;color:var(--ink-soft)">WhatsApp opened with your payment details. Tap Send there, and we'll activate your clinic and reply with your links.</p>
+      <pre>${safeText}</pre>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+        <a class="btn btn-primary" href="${waUrl}" target="_blank" rel="noopener">Open WhatsApp again</a>
+        <button class="btn" type="button" id="copySummary">Copy message</button>
+      </div>
+    </div>`;
+  $('copySummary').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      $('copySummary').textContent = 'Copied';
+      setTimeout(() => { $('copySummary').textContent = 'Copy message'; }, 1400);
+    } catch (_) {}
+  });
+});
+
+updatePaymentUI();
 </script>
 </body>
 </html>
