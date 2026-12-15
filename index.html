@@ -19,6 +19,14 @@
   .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 
+  .plan-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    flex-wrap: wrap; padding: 11px 16px; margin-bottom: 14px;
+    border-radius: 999px; background: var(--glass); border: 1px solid var(--border);
+  }
+  .plan-bar-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+  .plan-bar-left b { color: var(--ink); }
+
   .controls-bar {
     display: flex; align-items: center; justify-content: space-between;
     gap: 10px; flex-wrap: wrap; margin-bottom: 14px;
@@ -69,6 +77,7 @@
   .q-actions { display: flex; gap: 6px; flex-wrap: wrap; }
   .empty-state { text-align: center; padding: 28px 16px; color: var(--ink-muted); font-size: 14px; }
   .err-msg { font-size: 13px; color: var(--danger); font-weight: 600; min-height: 18px; }
+  @media (max-width: 640px) { .plan-bar { border-radius: 18px; } }
 </style>
 </head>
 <body>
@@ -84,11 +93,11 @@
       </div>
     </div>
     <h1>Welcome back</h1>
-    <p>Sign in with your clinic email and password to manage today's queue.</p>
+    <p>Sign in with your clinic email and password to manage today's OPD queue.</p>
     <form id="loginForm" class="stack">
       <div class="field">
-        <label for="loginEmail">Work email</label>
-        <input id="loginEmail" class="input" type="email" autocomplete="username" placeholder="reception@yourclinic.com" required>
+        <label for="loginEmail">Clinic email</label>
+        <input id="loginEmail" class="input" type="email" autocomplete="username" placeholder="desk@yourclinic.com" required>
       </div>
       <div class="field">
         <label for="loginPass">Password</label>
@@ -113,11 +122,11 @@
         </div>
       </div>
       <div class="nav-actions">
-        <a class="btn btn-sm" href="admin.html" title="Clinic & Admin Settings">
+        <a class="btn btn-sm" href="admin.html" title="Clinic Settings">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           Settings
         </a>
-        <a class="btn btn-sm" href="manual.html" title="User Manual">Manual</a>
+        <a class="btn btn-sm" href="manual.html">Manual</a>
         <button class="btn btn-sm" id="logoutBtn" type="button">Sign out</button>
       </div>
     </nav>
@@ -125,21 +134,39 @@
 
   <main class="container">
     <div id="demoBanner" class="banner banner-demo" hidden>
-      <span>Demo Mode — Changes sync live to Patient View in this browser. Connect Firebase in config.js for live cloud sync.</span>
+      <span>Demo Mode — Changes sync live to Patient View in this browser.</span>
       <a href="patient.html?c=cedar-health&d=dr-patel&t=3" target="_blank" class="btn btn-sm btn-primary">Preview Patient Link</a>
+    </div>
+
+    <!-- Shown when signed-in email has no clinic assigned (e.g., Super Admin account) -->
+    <div id="noClinicCard" class="card" hidden>
+      <div class="eyebrow">No Clinic Queue Assigned</div>
+      <h2 style="margin:8px 0 6px;" id="noClinicTitle">No clinic linked to this login</h2>
+      <p style="margin:0;color:var(--ink-soft);" id="noClinicDesc">Each reception login opens only its own clinic's queue. Ask your administrator to register this email.</p>
+      <div id="superPortalWrap" style="margin-top:14px;" hidden>
+        <a class="btn btn-primary" href="superadmin.html">Open Super Admin Portal</a>
+      </div>
     </div>
 
     <div id="suspendedCard" class="card" hidden>
       <div class="eyebrow">Account Paused</div>
       <h2 style="margin:8px 0 6px;">Subscription paused</h2>
-      <p style="margin:0;color:var(--ink-soft);">This clinic's queue is temporarily paused. Please contact your administrator to reactivate access.</p>
+      <p style="margin:0;color:var(--ink-soft);" id="suspendedSub">This clinic's subscription is paused. Please renew your plan to resume booking patients.</p>
     </div>
 
-    <div id="deskWorkspace">
+    <div id="deskWorkspace" hidden>
+      <!-- Live Subscription, Plan & Renewal Bar -->
+      <div class="plan-bar">
+        <div class="plan-bar-left">
+          <span class="pill ok" id="planNameBadge"><span class="dot"></span><b>Basic Plan</b></span>
+          <span id="planRenewText">Subscription active</span>
+        </div>
+        <span class="pill ok" id="limitPill">0 / 100 booked today</span>
+      </div>
+
       <!-- Doctor & Shift Controls -->
       <div class="controls-bar">
         <div class="row">
-          <select id="clinicSelect" class="select" aria-label="Select clinic" hidden></select>
           <select id="doctorSelect" class="select" aria-label="Select doctor"></select>
           <div class="seg" role="group" aria-label="Shift">
             <button type="button" data-shift="Morning" class="active">Morning</button>
@@ -156,8 +183,68 @@
       </div>
 
       <div class="desk-grid">
-        <!-- Left Column: Now Serving + Quick Add -->
+        <!-- Left Column: Quick Add FIRST for speed + Now Serving -->
         <div>
+          <!-- Fast 3-Second Quick Booking -->
+          <section class="card">
+            <div class="row-between">
+              <span class="eyebrow">Quick Add Patient</span>
+              <span style="font-size:12px;color:var(--ink-muted);">Name + Phone → Enter</span>
+            </div>
+            <form id="addForm" class="stack" style="margin-top:10px;">
+              <div class="field">
+                <label for="pName">Patient name</label>
+                <input id="pName" class="input" type="text" placeholder="Type patient name" required autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="pPhone">WhatsApp number</label>
+                <div class="phone-row">
+                  <select id="pCode" class="select" aria-label="Country dial code"></select>
+                  <input id="pPhone" class="input" type="tel" inputmode="numeric" placeholder="Mobile number" required autocomplete="off">
+                </div>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="pLang">Tracker language</label>
+                  <select id="pLang" class="select">
+                    <option value="en">English</option>
+                    <option value="hi">हिन्दी (Hindi)</option>
+                    <option value="kn">ಕನ್ನಡ (Kannada)</option>
+                    <option value="mr">मराठी (Marathi)</option>
+                    <option value="ur">اردو (Urdu)</option>
+                    <option value="ar">العربية (Arabic)</option>
+                    <option value="es">Español</option>
+                    <option value="fr">Français</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="pFollow">Follow-up</label>
+                  <select id="pFollow" class="select">
+                    <option value="">None</option>
+                    <option value="3">In 3 days</option>
+                    <option value="7">In 7 days</option>
+                    <option value="15">In 15 days</option>
+                    <option value="30">In 30 days</option>
+                  </select>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary" id="issueBtn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                Issue Token
+              </button>
+            </form>
+
+            <!-- Instant WhatsApp Share Box -->
+            <div id="recentBox" class="recent-box" hidden>
+              <div class="title" id="recentTitle">Token #001 booked</div>
+              <div class="row">
+                <a id="recentWaBtn" class="btn btn-sm btn-primary" target="_blank" rel="noopener">Send on WhatsApp</a>
+                <button type="button" id="recentCopyBtn" class="btn btn-sm">Copy Link</button>
+                <a id="recentOpenBtn" class="btn btn-sm" target="_blank" rel="noopener">Open Tracker</a>
+              </div>
+            </div>
+          </section>
+
           <!-- Now Serving & Doctor Status -->
           <section class="card now-card">
             <div class="row-between">
@@ -190,66 +277,6 @@
                 <button type="button" class="status-btn" data-state="break">On Break</button>
                 <button type="button" class="status-btn" data-state="ward">In Ward</button>
                 <button type="button" class="status-btn" data-state="done">Done Today</button>
-              </div>
-            </div>
-          </section>
-
-          <!-- 5-Second Quick Booking -->
-          <section class="card">
-            <div class="row-between">
-              <span class="eyebrow">Add Patient</span>
-              <span class="pill" id="limitPill">0 / 100 today</span>
-            </div>
-            <form id="addForm" class="stack" style="margin-top:12px;">
-              <div class="field">
-                <label for="pName">Patient name</label>
-                <input id="pName" class="input" type="text" placeholder="Full name" required autocomplete="off">
-              </div>
-              <div class="field">
-                <label for="pPhone">WhatsApp number</label>
-                <div class="phone-row">
-                  <select id="pCode" class="select" aria-label="Country dial code"></select>
-                  <input id="pPhone" class="input" type="tel" inputmode="numeric" placeholder="Phone number" required autocomplete="off">
-                </div>
-              </div>
-              <div class="grid-2">
-                <div class="field">
-                  <label for="pLang">Patient language</label>
-                  <select id="pLang" class="select">
-                    <option value="en">English</option>
-                    <option value="es">Español</option>
-                    <option value="ar">العربية (Arabic)</option>
-                    <option value="fr">Français</option>
-                    <option value="hi">हिन्दी (Hindi)</option>
-                    <option value="kn">ಕನ್ನಡ (Kannada)</option>
-                    <option value="mr">मराठी (Marathi)</option>
-                    <option value="ur">اردو (Urdu)</option>
-                  </select>
-                </div>
-                <div class="field">
-                  <label for="pFollow">Follow-up (optional)</label>
-                  <select id="pFollow" class="select">
-                    <option value="">None</option>
-                    <option value="3">In 3 days</option>
-                    <option value="7">In 7 days</option>
-                    <option value="15">In 15 days</option>
-                    <option value="30">In 30 days</option>
-                  </select>
-                </div>
-              </div>
-              <button type="submit" class="btn btn-primary">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                Issue Token
-              </button>
-            </form>
-
-            <!-- Instant WhatsApp Share Box -->
-            <div id="recentBox" class="recent-box" hidden>
-              <div class="title" id="recentTitle">Token #001 booked</div>
-              <div class="row">
-                <a id="recentWaBtn" class="btn btn-sm btn-primary" target="_blank" rel="noopener">Send on WhatsApp</a>
-                <button type="button" id="recentCopyBtn" class="btn btn-sm">Copy Link</button>
-                <a id="recentOpenBtn" class="btn btn-sm" target="_blank" rel="noopener">Open Tracker</a>
               </div>
             </div>
           </section>
@@ -313,17 +340,16 @@ function toast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
 }
 
-// Populate country codes
 $('pCode').innerHTML = COUNTRY_CODES.map(c => `<option value="${c.code}">${c.label}</option>`).join('');
 
 let currentUser = null;
-let clinics = [];
 let clinic = null;
 let doctor = null;
 let shift = new Date().getHours() >= 15 ? 'Evening' : 'Morning';
 let queue = { doctorState: 'in', doctorBackAt: null, nextToken: 1, patients: [] };
 let filter = 'waiting';
 let unsubQueue = null;
+let unsubClinic = null;
 let undoSnapshot = null;
 
 function syncShiftButtons() {
@@ -357,8 +383,29 @@ async function persistQueue() {
   await Store.saveQueue(clinic, doctor, getDateKey(), shift, queue);
 }
 
+function renderPlanBar(ptsCount) {
+  const planName = clinic.plan || 'Basic';
+  const dailyCap = PLAN_LIMITS[planName] || 100;
+  const atLimit = ptsCount >= dailyCap;
+
+  $('limitPill').textContent = `${ptsCount} / ${dailyCap} booked today`;
+  $('limitPill').className = 'pill ' + (atLimit ? 'danger' : ptsCount >= dailyCap * 0.85 ? 'warn' : 'ok');
+
+  let renewText = 'Subscription active';
+  let badgeCls = 'ok';
+  if (clinic.renewsAt) {
+    const days = Math.ceil((new Date(clinic.renewsAt + 'T23:59:59').getTime() - Date.now()) / 86400000);
+    if (days < 0) { renewText = `Renewal overdue (${clinic.renewsAt})`; badgeCls = 'danger'; }
+    else if (days <= 5) { renewText = `Renews ${clinic.renewsAt} (${days}d left)`; badgeCls = 'warn'; }
+    else { renewText = `Renews ${clinic.renewsAt} (${days}d left)`; badgeCls = 'ok'; }
+  }
+  $('planNameBadge').className = 'pill ' + badgeCls;
+  $('planNameBadge').innerHTML = `<span class="dot"></span><b>${escapeHtml(planName)} Plan</b>`;
+  $('planRenewText').textContent = renewText;
+}
+
 function renderDesk() {
-  if (!clinic || !doctor) return;
+  if (!clinic) return;
   $('clinicName').textContent = clinic.name;
   $('clinicHours').textContent = clinic.opdHours || 'Live OPD Queue';
   $('clinicMark').innerHTML = clinic.logoUrl
@@ -368,7 +415,11 @@ function renderDesk() {
   const paused = clinic.status === 'suspended';
   $('suspendedCard').hidden = !paused;
   $('deskWorkspace').hidden = paused;
-  if (paused) return;
+  if (paused) {
+    $('suspendedSub').textContent = `${clinic.name} (${clinic.plan || 'Basic'} Plan) is currently paused. Please contact support to renew your subscription.`;
+    return;
+  }
+  if (!doctor) return;
 
   $('todayLabel').textContent = `${getDateKey()} · ${shift}`;
   const pts = queue.patients || [];
@@ -378,6 +429,8 @@ function renderDesk() {
   const noshow = pts.filter(p => p.status === 'noshow');
   const avg = computeAvgMins(pts, doctor.defaultMins || 10);
 
+  renderPlanBar(pts.length);
+
   $('nowToken').textContent = serving ? padToken(serving.token) : '—';
   $('nowToken').classList.toggle('dim', !serving);
   $('nowPatientName').textContent = serving ? serving.name : 'No patient inside yet';
@@ -385,16 +438,10 @@ function renderDesk() {
   $('statWaiting').textContent = waiting.length;
   $('statSeen').textContent = done.length;
   $('statNoShow').textContent = noshow.length;
-  const planName = clinic.plan || 'Basic';
-  const dailyCap = PLAN_LIMITS[planName] || 100;
-  const atLimit = pts.length >= dailyCap;
-  $('limitPill').textContent = `${pts.length} / ${dailyCap} today (${planName})`;
-  $('limitPill').className = 'pill ' + (atLimit ? 'danger' : pts.length >= dailyCap * 0.85 ? 'warn' : 'ok');
   $('callNextBtn').disabled = waiting.length === 0;
   $('noShowBtn').disabled = !serving;
   $('undoBtn').disabled = !undoSnapshot;
 
-  // Doctor status buttons
   const ds = queue.doctorState || 'in';
   document.querySelectorAll('#docStatusBar .status-btn').forEach(btn => {
     btn.classList.remove('active-in', 'active-away', 'active-done');
@@ -404,7 +451,6 @@ function renderDesk() {
     }
   });
 
-  // Queue list
   const term = $('searchInput').value.trim().toLowerCase();
   const list = pts.filter(p => {
     const matchTab = filter === 'waiting'
@@ -439,7 +485,7 @@ function renderDesk() {
           ${p.status === 'waiting' ? `<button class="btn btn-sm btn-soft" data-act="call" data-id="${p.id}">Call</button>` : ''}
           ${p.status === 'noshow' ? `<button class="btn btn-sm btn-soft" data-act="restore" data-id="${p.id}">Bring Back</button>` : ''}
           <a class="btn btn-sm" href="${waUrl}" target="_blank" rel="noopener">WhatsApp</a>
-          <button class="btn btn-sm btn-danger" data-act="remove" data-id="${p.id}" title="Remove">Remove</button>
+          <button class="btn btn-sm btn-danger" data-act="remove" data-id="${p.id}">Remove</button>
         </div>
       </div>
     `;
@@ -452,36 +498,58 @@ function escapeHtml(s) {
 
 async function attachQueue() {
   if (unsubQueue) { unsubQueue(); unsubQueue = null; }
-  if (!clinic || !doctor) return;
+  if (!clinic || !doctor || clinic.status === 'suspended') return;
   unsubQueue = await Store.subscribeQueue(clinic.id, doctor.id, getDateKey(), shift, data => {
     queue = data;
     renderDesk();
   });
 }
 
-function populateDoctors() {
+function populateDoctors(keepDocId) {
   const docs = clinic?.doctors || [];
   $('doctorSelect').innerHTML = docs.map(d =>
     `<option value="${d.id}">${escapeHtml(d.name)}${d.specialty ? ' · ' + escapeHtml(d.specialty) : ''}</option>`
   ).join('');
-  doctor = docs[0] || null;
+  doctor = docs.find(d => d.id === keepDocId) || docs[0] || null;
+  if (doctor) $('doctorSelect').value = doctor.id;
   if (clinic?.countryCode) $('pCode').value = clinic.countryCode;
 }
 
-async function loadClinicContext(selectedId) {
-  if (currentUser?.isSuperAdmin || Store.isDemo()) {
-    clinics = await Store.listClinics();
-    $('clinicSelect').hidden = clinics.length <= 1;
-    $('clinicSelect').innerHTML = clinics.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
-    clinic = clinics.find(c => c.id === selectedId) || clinics[0] || null;
-    if (clinic) $('clinicSelect').value = clinic.id;
-  } else {
-    clinic = await Store.getClinic(selectedId || currentUser?.clinicId);
+async function loadClinicContext() {
+  if (unsubClinic) { unsubClinic(); unsubClinic = null; }
+  if (unsubQueue) { unsubQueue(); unsubQueue = null; }
+
+  const myClinic = await Store.getMyClinic(currentUser);
+  if (!myClinic) {
+    $('deskWorkspace').hidden = true;
+    $('suspendedCard').hidden = true;
+    $('noClinicCard').hidden = false;
+    if (currentUser?.isSuperAdmin) {
+      $('noClinicTitle').textContent = 'Signed in as Super Admin';
+      $('noClinicDesc').textContent = 'Patient queues are private to each clinic. Manage hospital accounts, plans, and renewals on your separate Super Admin page.';
+      $('superPortalWrap').hidden = false;
+    } else {
+      $('superPortalWrap').hidden = true;
+    }
+    return;
   }
+
+  $('noClinicCard').hidden = true;
+  clinic = myClinic;
   populateDoctors();
   syncShiftButtons();
   await attachQueue();
   renderDesk();
+
+  unsubClinic = await Store.subscribeMyClinic(myClinic.id, async updated => {
+    if (!updated) return;
+    const prevStatus = clinic?.status;
+    const prevDocId = doctor?.id;
+    clinic = updated;
+    populateDoctors(prevDocId);
+    if (prevStatus !== updated.status) await attachQueue();
+    renderDesk();
+  });
 }
 
 // Actions
@@ -503,8 +571,7 @@ $('addForm').addEventListener('submit', async e => {
 
   let followUpDate = '';
   if (followDays > 0) {
-    const d = new Date(Date.now() + followDays * 86400000);
-    followUpDate = d.toISOString().slice(0, 10);
+    followUpDate = new Date(Date.now() + followDays * 86400000).toISOString().slice(0, 10);
   }
 
   const nextTok = Math.max(queue.nextToken || 1, ...(queue.patients || []).map(p => p.token + 1));
@@ -589,7 +656,6 @@ $('queueList').addEventListener('click', async e => {
   toast(act === 'call' ? 'Patient called in' : act === 'restore' ? 'Brought back to queue' : 'Patient removed');
 });
 
-// Doctor status
 $('docStatusBar').addEventListener('click', async e => {
   const btn = e.target.closest('.status-btn');
   if (!btn) return;
@@ -611,7 +677,6 @@ $('breakConfirm').addEventListener('click', async () => {
   toast('Break status updated');
 });
 
-// Shift, doctor, clinic, filter & search
 document.querySelectorAll('[data-shift]').forEach(btn => {
   btn.addEventListener('click', async () => {
     shift = btn.dataset.shift;
@@ -626,11 +691,6 @@ $('doctorSelect').addEventListener('change', async e => {
   await attachQueue();
 });
 
-$('clinicSelect').addEventListener('change', async e => {
-  $('recentBox').hidden = true;
-  await loadClinicContext(e.target.value);
-});
-
 $('filterTabs').addEventListener('click', e => {
   const btn = e.target.closest('[data-filter]');
   if (!btn) return;
@@ -641,7 +701,6 @@ $('filterTabs').addEventListener('click', e => {
 
 $('searchInput').addEventListener('input', renderDesk);
 
-// End-of-day summary on WhatsApp
 $('eodBtn').addEventListener('click', () => {
   if (!clinic || !doctor) return;
   const pts = queue.patients || [];
@@ -653,7 +712,6 @@ $('eodBtn').addEventListener('click', () => {
   window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
 });
 
-// Auth flow
 $('demoEnterBtn').hidden = !Store.isDemo();
 $('demoEnterBtn').addEventListener('click', async () => {
   currentUser = await Store.signIn('demo@cedarhealth.example', 'demo');
@@ -675,8 +733,9 @@ $('loginForm').addEventListener('submit', async e => {
 });
 
 $('logoutBtn').addEventListener('click', async () => {
-  await Store.signOut();
   if (unsubQueue) unsubQueue();
+  if (unsubClinic) unsubClinic();
+  await Store.signOut();
   $('appView').hidden = true;
   $('loginView').hidden = false;
 });

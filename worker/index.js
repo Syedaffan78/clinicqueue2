@@ -73,16 +73,20 @@ export default {
       // write the clinic document directly to Firestore.
       if (env.FIREBASE_PROJECT_ID && env.FIREBASE_REST_TOKEN) {
         const docUrl = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/clinics/${slug}`;
+        const today = new Date().toISOString().slice(0, 10);
+        const renewsAt = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
         const fsBody = {
           fields: {
             id: { stringValue: slug },
             name: { stringValue: String(body.clinicName) },
             ownerEmail: { stringValue: String(body.ownerEmail) },
-            countryCode: { stringValue: String(body.countryCode || '1') },
-            timezone: { stringValue: String(body.timezone || 'UTC') },
-            plan: { stringValue: String(body.plan || 'Solo') },
+            countryCode: { stringValue: String(body.countryCode || '91') },
+            timezone: { stringValue: String(body.timezone || 'Asia/Kolkata') },
+            plan: { stringValue: String(body.plan || 'Basic') },
             status: { stringValue: 'active' },
-            opdHours: { stringValue: '9:00 AM - 1:00 PM · 5:00 PM - 8:00 PM' }
+            planStartedAt: { stringValue: today },
+            renewsAt: { stringValue: renewsAt },
+            opdHours: { stringValue: '10:00 AM - 2:00 PM · 6:00 PM - 9:00 PM' }
           }
         };
         const res = await fetch(docUrl, {

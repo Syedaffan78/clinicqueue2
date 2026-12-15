@@ -17,14 +17,16 @@ rules_version = '2';
 //      - timezone: string (optional, 0-64 chars) - IANA timezone identifier
 //      - currency: string (optional, 0-10 chars) - ISO currency code
 //      - opdHours: string (optional, 0-160 chars) - Display string for OPD timings
-//      - plan: string (required, enum: 'Solo' | 'Pro' | 'Hospital', Super Admin only) - Subscription tier
+//      - plan: string (required, enum: 'Basic' | 'Pro' | 'Ultra' | 'Solo' | 'Hospital', Super Admin only) - Subscription tier
 //      - status: string (required, enum: 'active' | 'suspended', Super Admin only) - Account status
+//      - renewsAt: string (optional, '' or YYYY-MM-DD <= 16 chars, Super Admin only) - Subscription renewal date
+//      - planStartedAt: string (optional, '' or YYYY-MM-DD <= 16 chars, Super Admin only) - Subscription start date
 //      - ownerEmail: string (required, valid email <= 254 chars, Super Admin only) - Primary owner email
 //      - staffEmails: list<string> (optional, <= 50 valid emails, Owner or Super Admin only to modify) - Reception staff emails
 //      - doctors: list<map> (optional, <= 50 doctor objects) - Clinic doctors ({ id, name, specialty, defaultMins, shifts })
 //
 // 2. Subcollection: clinics/{clinicId}/queues/{queueKey}
-//    Document ID: {doctorId}_{YYYY-MM-DD}_{shift} (private daily OPD queue containing patient PII)
+//    Document ID: {doctorId}_{YYYY-MM-DD}_{shift} (private daily OPD queue containing patient PII; strictly isolated to active staff of clinicId)
 //    Fields:
 //      - doctorState: string (required, enum: 'in' | 'break' | 'ward' | 'done') - Live doctor status
 //      - doctorBackAt: number | null (optional, positive epoch ms or null) - Expected break return timestamp
@@ -81,7 +83,14 @@ service cloud.firestore {
         request.resource.data.uid == resource.data.uid;
     }
 
-    // Super Admin authority derived strictly from Firebase Auth custom claims.
+    function hasAuthEmail() {
+      return isAuthenticated() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        request.auth.token.email != '';
+    }
+
+    // Super Admin authority derived strictly from Firebase Auth custom claims or bootstrap email.
     // Uses zero get() calls so collection(db, 'clinics') list queries succeed cleanly.
     function isSuperAdmin() {
       return isAuthenticated() && (
@@ -92,30 +101,26 @@ service cloud.firestore {
 
     function hasClinicClaim(clinicId) {
       return isAuthenticated() &&
-        request.auth.token.get('clinicId', '') == clinicId;
+        'clinicId' in request.auth.token &&
+        request.auth.token.clinicId is string &&
+        request.auth.token.clinicId != '' &&
+        request.auth.token.clinicId == clinicId;
     }
 
     function isClinicOwnerData(clinicData) {
-      let email = request.auth.token.get('email', '');
-      return isAuthenticated() &&
-        email is string &&
-        email != '' &&
-        clinicData.get('ownerEmail', '') == email;
+      return hasAuthEmail() &&
+        clinicData.ownerEmail == request.auth.token.email;
     }
 
-    // Evaluates clinic staff membership directly against an already-available clinic map.
-    // Avoids self-referential get() inside match /clinics/{clinicId}.
+    // Evaluates clinic staff membership directly against clinic fields so Firestore's query
+    // planner can authorize collection(db, 'clinics') queries filtered by
+    // where('ownerEmail', '==', email) or where('staffEmails', 'array-contains', email)
+    // without requiring custom claims.
     function isStaffOfClinicData(clinicId, clinicData) {
-      let email = request.auth.token.get('email', '');
-      let staff = clinicData.get('staffEmails', []);
-      return isAuthenticated() && (
-        request.auth.token.get('clinicId', '') == clinicId ||
-        (
-          email is string &&
-          email != '' && (
-            clinicData.get('ownerEmail', '') == email ||
-            (staff is list && email in staff)
-          )
+      return hasClinicClaim(clinicId) || (
+        hasAuthEmail() && (
+          clinicData.ownerEmail == request.auth.token.email ||
+          request.auth.token.email in clinicData.staffEmails
         )
       );
     }
@@ -151,6 +156,12 @@ service cloud.firestore {
         email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
     }
 
+    function isValidOptionalIsoDate(val) {
+      return val is string &&
+        val.size() <= 16 &&
+        (val == '' || val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+    }
+
     function isValidEpochMs(val) {
       return val is number && val > 0 && val < 9999999999999;
     }
@@ -181,14 +192,16 @@ service cloud.firestore {
       let tz = data.get('timezone', '');
       let curr = data.get('currency', '');
       let hours = data.get('opdHours', '');
+      let renewsAt = data.get('renewsAt', '');
+      let planStartedAt = data.get('planStartedAt', '');
       let staff = data.get('staffEmails', []);
       let docs = data.get('doctors', []);
       return isValidSlugId(clinicId, 64) &&
         data.keys().hasAll(['id', 'name', 'countryCode', 'plan', 'status', 'ownerEmail']) &&
         data.keys().hasOnly([
           'id', 'name', 'logoUrl', 'phone', 'countryCode', 'timezone',
-          'currency', 'opdHours', 'plan', 'status', 'ownerEmail',
-          'staffEmails', 'doctors'
+          'currency', 'opdHours', 'plan', 'status', 'renewsAt', 'planStartedAt',
+          'ownerEmail', 'staffEmails', 'doctors'
         ]) &&
         data.id == clinicId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
@@ -198,8 +211,10 @@ service cloud.firestore {
         tz is string && tz.size() <= 64 &&
         curr is string && curr.size() <= 10 &&
         hours is string && hours.size() <= 160 &&
-        data.plan in ['Solo', 'Pro', 'Hospital'] &&
+        data.plan in ['Basic', 'Pro', 'Ultra', 'Solo', 'Hospital'] &&
         data.status in ['active', 'suspended'] &&
+        isValidOptionalIsoDate(renewsAt) &&
+        isValidOptionalIsoDate(planStartedAt) &&
         isValidEmail(data.ownerEmail) &&
         staff is list && staff.size() <= 50 &&
         (staff.size() == 0 || (isValidEmail(staff[0]) && isValidEmail(staff[staff.size() - 1]))) &&
@@ -286,12 +301,12 @@ service cloud.firestore {
     // ===============================================================
 
     // 1. Clinic configuration, doctors, and subscription metadata.
-    //    Readable by Super Admin (including collection list) or clinic's own staff
-    //    (even when suspended, so Reception can render the "Subscription paused" notice).
+    //    Readable by Super Admin (including collection list) or clinic's own owner/staff
+    //    (including filtered ownerEmail / staffEmails queries without custom claims, and
+    //    even when suspended so Reception can render the "Subscription paused" notice).
     match /clinics/{clinicId} {
       allow read: if isSuperAdmin() ||
-        hasClinicClaim(clinicId) ||
-        (resource != null && isStaffOfClinicData(clinicId, resource.data));
+        isStaffOfClinicData(clinicId, resource.data);
 
       allow create: if isSuperAdmin() &&
         isValidClinic(clinicId, request.resource.data);
@@ -304,6 +319,8 @@ service cloud.firestore {
             request.resource.data.status == resource.data.status &&
             request.resource.data.plan == resource.data.plan &&
             request.resource.data.ownerEmail == resource.data.ownerEmail &&
+            request.resource.data.get('renewsAt', '') == resource.data.get('renewsAt', '') &&
+            request.resource.data.get('planStartedAt', '') == resource.data.get('planStartedAt', '') &&
             (!('id' in resource.data) || request.resource.data.id == resource.data.id) &&
             (
               isClinicOwnerData(resource.data) ||
@@ -316,14 +333,15 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
 
       // 2. Private daily OPD queues (contains patient names and phone numbers).
-      //    NEVER publicly readable. Restricted to Super Admin or active staff of clinicId.
+      //    NEVER publicly readable. Strictly isolated to active staff of clinicId only
+      //    (Super Admin cannot read or write customer patient queues unless listed as staff of a test clinic).
       match /queues/{queueKey} {
-        allow read: if isSuperAdmin() || isActiveClinicStaff(clinicId);
+        allow read: if isActiveClinicStaff(clinicId);
 
-        allow create, update: if isValidQueueDoc(queueKey, request.resource.data) &&
-          (isSuperAdmin() || isActiveClinicStaff(clinicId));
+        allow create, update: if isActiveClinicStaff(clinicId) &&
+          isValidQueueDoc(queueKey, request.resource.data);
 
-        allow delete: if isSuperAdmin();
+        allow delete: if false;
       }
     }
 

@@ -127,6 +127,8 @@ function seedDemoData() {
       opdHours: '9:00 AM - 1:00 PM · 4:00 PM - 7:30 PM',
       plan: 'Pro',
       status: 'active',
+      planStartedAt: today,
+      renewsAt: new Date(now + 30 * 86400000).toISOString().slice(0, 10),
       ownerEmail: 'demo@cedarhealth.example',
       staffEmails: ['reception@cedarhealth.example'],
       doctors: [
@@ -143,8 +145,10 @@ function seedDemoData() {
       timezone: 'Asia/Kolkata',
       currency: 'INR',
       opdHours: '11:00 AM - 2:00 PM · 6:00 PM - 9:00 PM',
-      plan: 'Hospital',
+      plan: 'Ultra',
       status: 'active',
+      planStartedAt: today,
+      renewsAt: new Date(now + 30 * 86400000).toISOString().slice(0, 10),
       ownerEmail: 'demo@alnoor.example',
       staffEmails: ['desk@alnoor.example'],
       doctors: [
@@ -313,6 +317,45 @@ export const Store = {
     const { db, fsMod } = await initFirebase();
     const snap = await fsMod.getDocs(fsMod.collection(db, 'clinics'));
     return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  },
+
+  async getMyClinic(user) {
+    if (!user) return null;
+    if (this.isDemo()) {
+      const all = Object.values(readDemo().clinics);
+      return all.find(c => c.id === user.clinicId || c.ownerEmail === user.email || (c.staffEmails || []).includes(user.email)) || all[0] || null;
+    }
+    const { db, fsMod } = await initFirebase();
+    if (user.clinicId) {
+      const snap = await fsMod.getDoc(fsMod.doc(db, 'clinics', user.clinicId));
+      if (snap.exists()) return { id: snap.id, ...snap.data() };
+    }
+    if (user.email) {
+      const qOwner = fsMod.query(fsMod.collection(db, 'clinics'), fsMod.where('ownerEmail', '==', user.email), fsMod.limit(1));
+      const sOwner = await fsMod.getDocs(qOwner);
+      if (!sOwner.empty) return { id: sOwner.docs[0].id, ...sOwner.docs[0].data() };
+
+      const qStaff = fsMod.query(fsMod.collection(db, 'clinics'), fsMod.where('staffEmails', 'array-contains', user.email), fsMod.limit(1));
+      const sStaff = await fsMod.getDocs(qStaff);
+      if (!sStaff.empty) return { id: sStaff.docs[0].id, ...sStaff.docs[0].data() };
+    }
+    return null;
+  },
+
+  async subscribeMyClinic(clinicId, onData) {
+    if (this.isDemo()) {
+      const emit = () => onData(readDemo().clinics[clinicId] || null);
+      emit();
+      const ch = new BroadcastChannel(CHANNEL_NAME);
+      ch.onmessage = emit;
+      const onStorage = e => { if (e.key === DEMO_KEY) emit(); };
+      window.addEventListener('storage', onStorage);
+      return () => { ch.close(); window.removeEventListener('storage', onStorage); };
+    }
+    const { db, fsMod } = await initFirebase();
+    return fsMod.onSnapshot(fsMod.doc(db, 'clinics', clinicId), snap => {
+      onData(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+    });
   },
 
   async getClinic(clinicId) {

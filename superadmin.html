@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F6F2E9">
+<meta name="robots" content="noindex, nofollow">
+<title>Super Admin · QueueFlow SaaS</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .stack { display: flex; flex-direction: column; gap: 12px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .login-wrap { min-height: 100dvh; display: grid; place-items: center; padding: 20px; }
+  .login-card { width: 100%; max-width: 400px; }
+  .err-msg { font-size: 13px; color: var(--danger); font-weight: 600; min-height: 18px; }
+  .clinic-item {
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 15px 16px; border-radius: 18px;
+    background: rgba(255,255,255,0.8); border: 1px solid var(--border);
+  }
+  .clinic-title { font-size: 15.5px; font-weight: 700; }
+  .clinic-sub { font-size: 12.5px; color: var(--ink-muted); margin-top: 2px; }
+  .mini-input {
+    min-height: 36px; padding: 4px 10px; font-size: 12.5px; font-weight: 600;
+    border-radius: 999px; border: 1px solid var(--border-strong); background: #fff; color: var(--ink);
+  }
+  .share-box {
+    margin-top: 14px; padding: 14px; border-radius: 18px;
+    background: var(--accent-soft); border: 1px solid rgba(30,77,59,0.18);
+  }
+  .share-box pre {
+    margin: 8px 0 10px; padding: 10px 12px; border-radius: 12px;
+    background: rgba(255,255,255,0.85); font-family: inherit; font-size: 12.5px;
+    white-space: pre-wrap; color: var(--ink); line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+
+<div id="loginView" class="login-wrap">
+  <div class="card login-card stack">
+    <div class="brand">
+      <div class="brand-mark">Q</div>
+      <div class="brand-text">
+        <div class="brand-title">QueueFlow Super Admin</div>
+        <div class="brand-sub">SaaS Account & Plan Control</div>
+      </div>
+    </div>
+    <p style="margin:0;font-size:14px;color:var(--ink-soft);">Sign in with your Super Admin account to onboard clinics, manage plans, and renew or pause subscriptions.</p>
+    <form id="loginForm" class="stack">
+      <div class="field">
+        <label for="loginEmail">Super Admin email</label>
+        <input id="loginEmail" class="input" type="email" required>
+      </div>
+      <div class="field">
+        <label for="loginPass">Password</label>
+        <input id="loginPass" class="input" type="password" required>
+      </div>
+      <div id="loginErr" class="err-msg"></div>
+      <button type="submit" class="btn btn-primary" id="loginBtn">Sign in</button>
+    </form>
+  </div>
+</div>
+
+<div id="deniedView" class="login-wrap" hidden>
+  <div class="card login-card stack">
+    <div class="eyebrow">Restricted</div>
+    <h2 style="margin:0;">Super Admin only</h2>
+    <p style="margin:0;font-size:14px;color:var(--ink-soft);">This account does not have Super Admin access. Use the Reception Desk or Clinic Settings page instead.</p>
+    <div class="row">
+      <a class="btn btn-primary" href="index.html">Go to Reception</a>
+      <button class="btn" id="deniedLogoutBtn" type="button">Sign out</button>
+    </div>
+  </div>
+</div>
+
+<div id="appView" hidden>
+  <header class="topbar-wrap">
+    <nav class="topbar" aria-label="Super Admin navigation">
+      <div class="brand">
+        <div class="brand-mark">Q</div>
+        <div class="brand-text">
+          <div class="brand-title">QueueFlow Super Admin</div>
+          <div class="brand-sub">Account Provisioning & Billing Status Only (Zero Patient Data)</div>
+        </div>
+      </div>
+      <div class="nav-actions">
+        <span class="pill ok" id="clinicCountPill">0 clinics</span>
+        <button class="btn btn-sm" id="logoutBtn" type="button">Sign out</button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div class="desk-grid">
+      <!-- Left: Create Clinic in 60 Seconds -->
+      <section class="card">
+        <div class="eyebrow">Create Clinic Software in 60 Seconds</div>
+        <form id="newClinicForm" class="stack" style="margin-top:12px;">
+          <div class="field">
+            <label for="ncName">Hospital / Clinic name</label>
+            <input id="ncName" class="input" placeholder="Sunrise Hospital Gulbarga" required>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="ncSlug">Short URL ID (slug)</label>
+              <input id="ncSlug" class="input" placeholder="sunrise-gulbarga" required pattern="[a-z0-9-]+">
+            </div>
+            <div class="field">
+              <label for="ncOwner">Clinic login email</label>
+              <input id="ncOwner" class="input" type="email" placeholder="desk@sunriseclinic.com" required>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="ncPlan">Plan</label>
+              <select id="ncPlan" class="select">
+                <option value="Basic">Basic (0–100 patients/day)</option>
+                <option value="Pro">Pro (0–200 patients/day)</option>
+                <option value="Ultra">Ultra (0–300 patients/day)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ncRenew">Subscription renewal date</label>
+              <input id="ncRenew" class="input" type="date" required>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="ncCountry">Country dial code</label>
+              <select id="ncCountry" class="select"></select>
+            </div>
+            <div class="field">
+              <label for="ncTz">Timezone</label>
+              <input id="ncTz" class="input" value="Asia/Kolkata" placeholder="Asia/Kolkata">
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="ncDoc">First doctor name</label>
+              <input id="ncDoc" class="input" placeholder="Dr. Ahmed" required>
+            </div>
+            <div class="field">
+              <label for="ncSpec">Specialty</label>
+              <input id="ncSpec" class="input" placeholder="General Physician">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary">Create Clinic & Generate Links</button>
+        </form>
+
+        <div id="shareBox" class="share-box" hidden>
+          <div style="font-size:13.5px;font-weight:700;color:var(--accent);">Clinic created — send this to your client:</div>
+          <pre id="shareText"></pre>
+          <div class="row">
+            <button type="button" class="btn btn-sm btn-primary" id="copyShareBtn">Copy Handover Message</button>
+            <a class="btn btn-sm" href="https://console.firebase.google.com/project/queueflow-clinic-app/authentication/users" target="_blank" rel="noopener">Add Email in Firebase Auth</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Manage All Clinic Subscriptions -->
+      <section class="card">
+        <div class="row-between">
+          <span class="eyebrow">All Clinic Subscriptions</span>
+          <input id="searchClinics" class="mini-input" type="search" placeholder="Search hospital or email..." style="min-width:190px;">
+        </div>
+        <div id="allClinicsList" class="stack" style="margin-top:12px;"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script type="module">
+import { COUNTRY_CODES, PLAN_LIMITS } from './config.js';
+import { Store, todayKey } from './js/store.js';
+
+const $ = id => document.getElementById(id);
+let toastTimer;
+function toast(msg) {
+  $('toast').textContent = msg;
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2500);
+}
+
+$('ncCountry').innerHTML = COUNTRY_CODES.map(c => `<option value="${c.code}">${c.label}</option>`).join('');
+
+function plus30Days() {
+  return new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+}
+$('ncRenew').value = plus30Days();
+
+let slugTouched = false;
+$('ncSlug').addEventListener('input', () => { slugTouched = true; });
+$('ncName').addEventListener('input', () => {
+  if (slugTouched) return;
+  $('ncSlug').value = $('ncName').value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+});
+
+let clinics = [];
+
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function buildHandoverText(c) {
+  const base = new URL('.', window.location.href).toString().replace(/\/$/, '');
+  const cap = PLAN_LIMITS[c.plan] || 100;
+  return `Welcome to QueueFlow Clinic — ${c.name}!\n\nPlan: ${c.plan} (up to ${cap} patients/day)\nRenewal Date: ${c.renewsAt || 'Active'}\nLogin Email: ${c.ownerEmail}\n\n1. Reception Desk: ${base}/index.html\n2. Clinic Settings: ${base}/admin.html\n3. Quick User Manual: ${base}/manual.html`;
+}
+
+function daysLeft(dateStr) {
+  if (!dateStr) return null;
+  const ms = new Date(dateStr + 'T23:59:59').getTime() - Date.now();
+  return Math.ceil(ms / 86400000);
+}
+
+function renderClinics() {
+  $('clinicCountPill').textContent = `${clinics.length} clinic${clinics.length === 1 ? '' : 's'}`;
+  const q = $('searchClinics').value.trim().toLowerCase();
+  const filtered = clinics.filter(c =>
+    !q || (c.name || '').toLowerCase().includes(q) || (c.ownerEmail || '').toLowerCase().includes(q) || (c.id || '').includes(q)
+  );
+
+  if (!filtered.length) {
+    $('allClinicsList').innerHTML = `<div style="color:var(--ink-muted);font-size:14px;padding:18px 0;text-align:center;">No clinics found.</div>`;
+    return;
+  }
+
+  $('allClinicsList').innerHTML = filtered.map(c => {
+    const active = c.status !== 'suspended';
+    const dLeft = daysLeft(c.renewsAt);
+    const renewBadge = !c.renewsAt ? 'No renewal date'
+      : dLeft < 0 ? `Overdue (${c.renewsAt})`
+      : `${c.renewsAt} (${dLeft}d left)`;
+    const renewClass = !active || (dLeft !== null && dLeft < 0) ? 'danger' : (dLeft !== null && dLeft <= 5) ? 'warn' : 'ok';
+
+    return `
+      <div class="clinic-item">
+        <div class="row-between">
+          <div>
+            <div class="clinic-title">${esc(c.name)}</div>
+            <div class="clinic-sub">ID: ${esc(c.id)} · Login: ${esc(c.ownerEmail)} · ${(c.doctors || []).length} doctor(s)</div>
+          </div>
+          <span class="pill ${active ? renewClass : 'danger'}"><span class="dot"></span>${active ? esc(renewBadge) : 'Paused'}</span>
+        </div>
+        <div class="row-between">
+          <div class="row">
+            <select class="mini-input" data-plan="${esc(c.id)}" aria-label="Change plan">
+              <option value="Basic" ${c.plan === 'Basic' || c.plan === 'Solo' ? 'selected' : ''}>Basic (100/day)</option>
+              <option value="Pro" ${c.plan === 'Pro' ? 'selected' : ''}>Pro (200/day)</option>
+              <option value="Ultra" ${c.plan === 'Ultra' || c.plan === 'Hospital' ? 'selected' : ''}>Ultra (300/day)</option>
+            </select>
+            <input type="date" class="mini-input" data-renew="${esc(c.id)}" value="${esc(c.renewsAt || '')}" aria-label="Renewal date">
+            <button type="button" class="btn btn-sm btn-soft" data-plus30="${esc(c.id)}">+30d</button>
+          </div>
+          <div class="row">
+            <button type="button" class="btn btn-sm" data-share="${esc(c.id)}">Copy Links</button>
+            <button type="button" class="btn btn-sm ${active ? 'btn-danger' : 'btn-primary'}" data-toggle="${esc(c.id)}">
+              ${active ? 'Pause' : 'Activate'}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function refresh() {
+  clinics = await Store.listClinics();
+  renderClinics();
+}
+
+$('searchClinics').addEventListener('input', renderClinics);
+
+$('newClinicForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const id = $('ncSlug').value.trim().toLowerCase();
+  const name = $('ncName').value.trim();
+  const docName = $('ncDoc').value.trim();
+  const newClinic = {
+    id,
+    name,
+    logoUrl: '',
+    phone: '',
+    countryCode: $('ncCountry').value,
+    timezone: $('ncTz').value.trim() || 'Asia/Kolkata',
+    opdHours: '10:00 AM - 2:00 PM · 6:00 PM - 9:00 PM',
+    plan: $('ncPlan').value,
+    status: 'active',
+    planStartedAt: todayKey(),
+    renewsAt: $('ncRenew').value || plus30Days(),
+    ownerEmail: $('ncOwner').value.trim().toLowerCase(),
+    staffEmails: [],
+    doctors: [{
+      id: 'dr-' + docName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+      name: docName,
+      specialty: $('ncSpec').value.trim() || 'General Physician',
+      defaultMins: 10,
+      shifts: ['Morning', 'Evening']
+    }]
+  };
+  await Store.saveClinic(newClinic);
+  $('newClinicForm').reset();
+  slugTouched = false;
+  $('ncTz').value = 'Asia/Kolkata';
+  $('ncRenew').value = plus30Days();
+
+  const text = buildHandoverText(newClinic);
+  $('shareText').textContent = text;
+  $('shareBox').hidden = false;
+  $('copyShareBtn').onclick = async () => {
+    try { await navigator.clipboard.writeText(text); toast('Handover message copied'); } catch (_) {}
+  };
+  await refresh();
+  toast(`${name} created`);
+});
+
+$('allClinicsList').addEventListener('change', async e => {
+  const planSel = e.target.closest('[data-plan]');
+  if (planSel) {
+    const target = clinics.find(c => c.id === planSel.dataset.plan);
+    if (!target) return;
+    target.plan = planSel.value;
+    await Store.saveClinic(target);
+    await refresh();
+    toast(`${target.name} switched to ${target.plan}`);
+    return;
+  }
+  const renewInp = e.target.closest('[data-renew]');
+  if (renewInp) {
+    const target = clinics.find(c => c.id === renewInp.dataset.renew);
+    if (!target) return;
+    target.renewsAt = renewInp.value;
+    await Store.saveClinic(target);
+    await refresh();
+    toast(`Renewal updated for ${target.name}`);
+  }
+});
+
+$('allClinicsList').addEventListener('click', async e => {
+  const toggleBtn = e.target.closest('[data-toggle]');
+  if (toggleBtn) {
+    const target = clinics.find(c => c.id === toggleBtn.dataset.toggle);
+    if (!target) return;
+    target.status = target.status === 'suspended' ? 'active' : 'suspended';
+    await Store.saveClinic(target);
+    await refresh();
+    toast(`${target.name} is now ${target.status === 'active' ? 'Active' : 'Paused'}`);
+    return;
+  }
+  const plusBtn = e.target.closest('[data-plus30]');
+  if (plusBtn) {
+    const target = clinics.find(c => c.id === plusBtn.dataset.plus30);
+    if (!target) return;
+    const baseMs = target.renewsAt && new Date(target.renewsAt).getTime() > Date.now()
+      ? new Date(target.renewsAt).getTime()
+      : Date.now();
+    target.renewsAt = new Date(baseMs + 30 * 86400000).toISOString().slice(0, 10);
+    target.status = 'active';
+    await Store.saveClinic(target);
+    await refresh();
+    toast(`${target.name} extended +30 days`);
+    return;
+  }
+  const shareBtn = e.target.closest('[data-share]');
+  if (shareBtn) {
+    const target = clinics.find(c => c.id === shareBtn.dataset.share);
+    if (!target) return;
+    const text = buildHandoverText(target);
+    try { await navigator.clipboard.writeText(text); toast('Clinic handover links copied'); } catch (_) {}
+  }
+});
+
+$('loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('loginErr').textContent = '';
+  $('loginBtn').disabled = true;
+  try {
+    const u = await Store.signIn($('loginEmail').value.trim(), $('loginPass').value);
+    handleUser(u);
+  } catch (err) {
+    $('loginErr').textContent = err.message || 'Sign in failed.';
+  } finally {
+    $('loginBtn').disabled = false;
+  }
+});
+
+async function doLogout() {
+  await Store.signOut();
+  $('appView').hidden = true;
+  $('deniedView').hidden = true;
+  $('loginView').hidden = false;
+}
+$('logoutBtn').addEventListener('click', doLogout);
+$('deniedLogoutBtn').addEventListener('click', doLogout);
+
+async function handleUser(u) {
+  if (!u) {
+    $('appView').hidden = true;
+    $('deniedView').hidden = true;
+    $('loginView').hidden = false;
+    return;
+  }
+  if (!u.isSuperAdmin) {
+    $('loginView').hidden = true;
+    $('appView').hidden = true;
+    $('deniedView').hidden = false;
+    return;
+  }
+  $('loginView').hidden = true;
+  $('deniedView').hidden = true;
+  $('appView').hidden = false;
+  await refresh();
+}
+
+Store.onAuth(handleUser);
+</script>
+</body>
+</html>

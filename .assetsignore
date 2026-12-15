@@ -8,4 +8,5 @@ firestore.indexes.json
 firebase.json
 .firebaserc
 .assetsignore
+promo
 *.log
