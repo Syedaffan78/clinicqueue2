@@ -691,6 +691,28 @@ export const Store = {
     });
   },
 
+  // Every patient this clinic booked on that date, across all doctors and both shifts.
+  // The plan cap is a clinic-day number, so one shift finishing its 50 must not hand the
+  // next shift a fresh 50. The WhatsApp booking path counts the same way in the worker.
+  async countDayPatients(clinicId, dateKey) {
+    const isToday = key => key.includes('_' + dateKey + '_');
+    if (this.isDemo()) {
+      const state = readDemo();
+      let total = 0;
+      for (const key of Object.keys(state.queues || {})) {
+        if (!key.startsWith(clinicId + '::')) continue;
+        if (!isToday(key.slice(clinicId.length + 2))) continue;
+        total += ((state.queues[key] || {}).patients || []).length;
+      }
+      return total;
+    }
+    const { db, fsMod } = await initFirebase();
+    const snap = await fsMod.getDocs(fsMod.collection(db, 'clinics', clinicId, 'queues'));
+    let total = 0;
+    snap.forEach(doc => { if (isToday(doc.id)) total += ((doc.data() || {}).patients || []).length; });
+    return total;
+  },
+
   async saveQueue(clinic, doctor, dateKey, shift, queueData) {
     const queueKey = `${doctor.id}_${dateKey}_${shift}`;
     const pub = buildPublicBoard(clinic, doctor, shift, dateKey, queueData);

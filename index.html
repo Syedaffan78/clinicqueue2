@@ -371,6 +371,14 @@ let currentUser = null;
 let clinic = null;
 let doctor = null;
 let shift = new Date().getHours() >= 15 ? 'Evening' : 'Morning';
+// Patients booked today across every doctor and both shifts. The plan cap is a clinic-day
+// number, so this, not the current queue length, is what the cap is measured against.
+let dayCount = 0;
+async function refreshDayCount() {
+  if (!clinic) return;
+  try { dayCount = await Store.countDayPatients(clinic.id, getDateKey()); } catch (_) { dayCount = (queue.patients || []).length; }
+  renderPlanBar(dayCount);
+}
 let queue = { doctorState: 'in', doctorBackAt: null, nextToken: 1, patients: [] };
 let filter = 'waiting';
 let unsubQueue = null;
@@ -467,7 +475,7 @@ function renderDesk() {
   const noshow = pts.filter(p => p.status === 'noshow');
   const avg = computeAvgMins(pts, doctor.defaultMins || 10);
 
-  renderPlanBar(pts.length);
+  renderPlanBar(dayCount);
 
   $('nowToken').textContent = serving ? padToken(serving.token) : '—';
   $('nowToken').classList.toggle('dim', !serving);
@@ -541,6 +549,7 @@ async function attachQueue() {
     queue = data;
     renderDesk();
   });
+  await refreshDayCount();
 }
 
 function populateDoctors(keepDocId) {
@@ -603,7 +612,7 @@ $('addForm').addEventListener('submit', async e => {
   const followDays = Number($('pFollow').value || 0);
   const planName = clinic.plan || 'Basic';
   const dailyCap = PLAN_LIMITS[planName] || 100;
-  if ((queue.patients || []).length >= dailyCap) {
+  if (dayCount >= dailyCap) {
     toast(`Daily limit reached (${dailyCap}/${dailyCap} on ${planName}). Upgrade plan.`);
     return;
   }
@@ -629,6 +638,7 @@ $('addForm').addEventListener('submit', async e => {
   queue.patients = [...(queue.patients || []), newPatient];
   queue.nextToken = nextTok + 1;
   await persistQueue();
+  await refreshDayCount();
   $('pName').value = '';
   $('pPhone').value = '';
   $('pFollow').value = '';
@@ -670,6 +680,7 @@ $('undoBtn').addEventListener('click', async () => {
   queue = undoSnapshot;
   undoSnapshot = null;
   await persistQueue();
+  await refreshDayCount();
   toast('Last action undone');
 });
 
