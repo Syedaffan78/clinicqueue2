@@ -1,0 +1,122 @@
+import Link from 'next/link';
+import { ArrowRight, Activity, ShieldCheck, Stethoscope, FileText } from 'lucide-react';
+import { AnimatedIcon } from '@/components/ui/animated-icon';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+
+export default function HomePage() {
+  return (
+    <div className="min-h-screen bg-[#f6f5f4] text-[#111111]">
+      <header className="sticky top-0 z-40 h-16 border-b border-black/[0.08] bg-[#ffffff]/90 backdrop-blur-md">
+        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-6 sm:px-10">
+          <span className="text-[16px] font-semibold tracking-[-0.015em] text-[#000000]">
+            QueueFlow HMS
+          </span>
+          <div className="flex items-center gap-4 text-[14px] font-medium">
+            <Link href="/track/sanjeevani-hospital" className="text-black/55 hover:text-black">
+              Live Tracker
+            </Link>
+            <Link href="/book/sanjeevani-hospital" className="text-black/55 hover:text-black">
+              QR Self-Book
+            </Link>
+            <Link href="/login">
+              <Button size="sm">Hospital Login</Button>
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      {/* Hero on #f6f5f4 Paper Warmth */}
+      <section className="mx-auto max-w-[1120px] px-6 py-20 text-center">
+        <h1 className="text-[48px] font-bold leading-[1.06] tracking-[-2.016px] text-[#000000] sm:text-[72px]">
+          Where clinics{' '}
+          <span className="inline-block rounded-full bg-[#ffb110] px-6 py-1 text-[#000000]">
+            run
+          </span>{' '}
+          together.
+        </h1>
+        <p className="mx-auto mt-6 max-w-[620px] font-serif text-[18px] leading-[1.56] text-[#615d59]">
+          An ERP-grade Hospital Management System built on Notion warmth — 10-digit patient recall, minimal-click OPD queues, e-Prescriptions, Lab, Pharmacy, and instant PDF billing.
+        </p>
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <Link href="/login">
+            <Button variant="primary" size="lg">
+              Sign in to Workspace
+              <AnimatedIcon icon={ArrowRight} motion="hover-nudge" className="h-4 w-4" />
+            </Button>
+          </Link>
+          <Link href="/track/sanjeevani-hospital">
+            <Button variant="ghost" size="lg">
+              View Live Patient Board
+            </Button>
+          </Link>
+        </div>
+      </section>
+
+      {/* Accent & White Feature Grid */}
+      <section className="mx-auto max-w-[1440px] px-6 pb-20 sm:px-10">
+        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+          <Card surface="white" className="flex flex-col justify-between">
+            <div>
+              <AnimatedIcon icon={Activity} className="h-6 w-6 text-[#0075de]" />
+              <h2 className="mt-4 text-[22px] font-bold tracking-[-0.242px] text-[#000000]">
+                10-Digit Recall
+              </h2>
+              <p className="mt-2 text-[16px] leading-[1.5] text-[#615d59]">
+                Mobile numpad opens automatically; returning patients auto-fill from past DB records.
+              </p>
+            </div>
+            <Link href="/book/sanjeevani-hospital" className="mt-5 text-[14px] font-medium text-[#0075de] hover:underline">
+              Try QR check-in →
+            </Link>
+          </Card>
+
+          <Card surface="marigold" className="flex flex-col justify-between">
+            <div>
+              <AnimatedIcon icon={Stethoscope} className="h-6 w-6 text-[#000000]" />
+              <h2 className="mt-4 text-[22px] font-bold tracking-[-0.242px] text-[#000000]">
+                Connected ERP Flow
+              </h2>
+              <p className="mt-2 text-[16px] leading-[1.5] text-[#000000]/80">
+                1-click Doctor consultation routes Rx to Pharmacy, tests to Lab, and drafts the invoice.
+              </p>
+            </div>
+            <Link href="/login" className="mt-5 text-[14px] font-medium text-[#000000] hover:underline">
+              Open Console →
+            </Link>
+          </Card>
+
+          <Card surface="white" className="flex flex-col justify-between">
+            <div>
+              <AnimatedIcon icon={FileText} className="h-6 w-6 text-[#0075de]" />
+              <h2 className="mt-4 text-[22px] font-bold tracking-[-0.242px] text-[#000000]">
+                Instant Invoice PDF
+              </h2>
+              <p className="mt-2 text-[16px] leading-[1.5] text-[#615d59]">
+                Itemized hospital PDF invoices with embedded UPI QR codes generated on demand.
+              </p>
+            </div>
+            <Link href="/login" className="mt-5 text-[14px] font-medium text-[#0075de] hover:underline">
+              Explore Billing →
+            </Link>
+          </Card>
+
+          <Card surface="midnight" className="flex flex-col justify-between">
+            <div>
+              <AnimatedIcon icon={ShieldCheck} className="h-6 w-6 text-[#62aef0]" />
+              <h2 className="mt-4 text-[22px] font-bold tracking-[-0.242px] text-[#ffffff]">
+                Multi-Tenant RBAC
+              </h2>
+              <p className="mt-2 text-[16px] leading-[1.5] text-white/75">
+                Super Admin toggles service modules per hospital; clinics manage role permissions.
+              </p>
+            </div>
+            <Link href="/superadmin" className="mt-5 text-[14px] font-medium text-[#62aef0] hover:underline">
+              Super Admin →
+            </Link>
+          </Card>
+        </div>
+      </section>
+    </div>
+  );
+}

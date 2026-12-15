@@ -1,0 +1,363 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum PlanTier {
+  BASIC
+  PRO
+  ULTRA
+}
+
+enum ClinicStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum ModuleKey {
+  OPD_QUEUE
+  PATIENT_MASTER
+  EMR_CONSULTATION
+  OPD_BILLING
+  WHATSAPP_QR
+  LAB_LIS
+  PHARMACY
+  IPD_WARDS
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  CLINIC_ADMIN
+  DOCTOR
+  RECEPTIONIST
+  PHARMACIST
+  LAB_TECH
+}
+
+enum TokenStatus {
+  WAITING
+  SERVING
+  DONE
+  SKIPPED
+  CANCELLED
+}
+
+enum TokenSource {
+  DESK
+  QR
+  WHATSAPP
+}
+
+enum InvoiceStatus {
+  UNPAID
+  PARTIAL
+  PAID
+}
+
+enum PaymentMethod {
+  UPI
+  CASH
+  CARD
+}
+
+enum LabOrderStatus {
+  ORDERED
+  SAMPLE_COLLECTED
+  COMPLETED
+}
+
+enum DispenseStatus {
+  PENDING
+  DISPENSED
+}
+
+model Clinic {
+  id            String       @id @default(cuid())
+  slug          String       @unique
+  name          String
+  phone         String       @default("")
+  countryCode   String       @default("91")
+  timezone      String       @default("Asia/Kolkata")
+  opdHours      String       @default("9:30 AM - 1:30 PM · 5:30 PM - 8:30 PM")
+  upiId         String       @default("")
+  plan          PlanTier     @default(BASIC)
+  status        ClinicStatus @default(ACTIVE)
+  planStartedAt DateTime     @default(now())
+  renewsAt      DateTime
+  graceDays     Int          @default(3)
+  maxDoctors    Int          @default(1)
+  dailyTokenCap Int          @default(50)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  modules         ClinicModule[]
+  users           User[]
+  rolePermissions RolePermission[]
+  doctors         Doctor[]
+  patients        Patient[]
+  queueTokens     QueueToken[]
+  encounters      Encounter[]
+  prescriptions   Prescription[]
+  invoices        Invoice[]
+  labOrders       LabOrder[]
+  medications     Medication[]
+  dispenses       PharmacyDispense[]
+  auditLogs       AuditLog[]
+}
+
+model ClinicModule {
+  id        String    @id @default(cuid())
+  clinicId  String
+  moduleKey ModuleKey
+  enabled   Boolean   @default(true)
+  updatedAt DateTime  @updatedAt
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, moduleKey])
+  @@index([clinicId])
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         UserRole
+  clinicId     String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  clinic    Clinic?    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  doctor    Doctor?
+  auditLogs AuditLog[]
+
+  @@index([clinicId])
+}
+
+model RolePermission {
+  id        String    @id @default(cuid())
+  clinicId  String
+  role      UserRole
+  moduleKey ModuleKey
+  canRead   Boolean   @default(true)
+  canCreate Boolean   @default(false)
+  canUpdate Boolean   @default(false)
+  canDelete Boolean   @default(false)
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, role, moduleKey])
+  @@index([clinicId, role])
+}
+
+model Doctor {
+  id          String   @id @default(cuid())
+  clinicId    String
+  userId      String?  @unique
+  name        String
+  specialty   String   @default("General Physician")
+  defaultMins Int      @default(10)
+  shifts      String[] @default(["Morning", "Evening"])
+  doctorState String   @default("in")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  clinic      Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  queueTokens QueueToken[]
+  encounters  Encounter[]
+  labOrders   LabOrder[]
+
+  @@index([clinicId])
+}
+
+model Patient {
+  id            String   @id @default(cuid())
+  clinicId      String
+  mrn           String
+  name          String
+  phone         String
+  gender        String   @default("")
+  age           Int?
+  bloodGroup    String   @default("")
+  allergies     String   @default("")
+  preferredLang String   @default("en")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  clinic      Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  queueTokens QueueToken[]
+  encounters  Encounter[]
+  invoices    Invoice[]
+  labOrders   LabOrder[]
+  dispenses   PharmacyDispense[]
+
+  @@unique([clinicId, phone])
+  @@unique([clinicId, mrn])
+  @@index([clinicId, name])
+}
+
+model QueueToken {
+  id          String      @id @default(cuid())
+  clinicId    String
+  doctorId    String
+  patientId   String
+  dateKey     String
+  shift       String      @default("Morning")
+  tokenNumber Int
+  status      TokenStatus @default(WAITING)
+  source      TokenSource @default(DESK)
+  calledAt    DateTime?
+  doneAt      DateTime?
+  createdAt   DateTime    @default(now())
+
+  clinic    Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  doctor    Doctor     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  patient   Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  encounter Encounter?
+
+  @@unique([clinicId, doctorId, dateKey, shift, tokenNumber])
+  @@index([clinicId, dateKey, status])
+  @@index([clinicId, doctorId, dateKey, shift])
+}
+
+model Encounter {
+  id             String    @id @default(cuid())
+  clinicId       String
+  patientId      String
+  doctorId       String
+  queueTokenId   String?   @unique
+  vitals         Json      @default("{}")
+  chiefComplaint String    @default("")
+  diagnosis      String    @default("")
+  soapNotes      String    @default("")
+  followUpDate   DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  clinic       Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient      Patient       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor       Doctor        @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  queueToken   QueueToken?   @relation(fields: [queueTokenId], references: [id], onDelete: SetNull)
+  prescription Prescription?
+  invoice      Invoice?
+  labOrders    LabOrder[]
+
+  @@index([clinicId, patientId])
+  @@index([clinicId, doctorId])
+}
+
+model Prescription {
+  id          String   @id @default(cuid())
+  clinicId    String
+  encounterId String   @unique
+  items       Json     @default("[]")
+  notes       String   @default("")
+  createdAt   DateTime @default(now())
+
+  clinic    Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  encounter Encounter          @relation(fields: [encounterId], references: [id], onDelete: Cascade)
+  dispense  PharmacyDispense?
+
+  @@index([clinicId])
+}
+
+model Invoice {
+  id            String         @id @default(cuid())
+  clinicId      String
+  patientId     String
+  encounterId   String?        @unique
+  invoiceNo     String
+  items         Json           @default("[]")
+  subtotal      Int            @default(0)
+  discount      Int            @default(0)
+  total         Int            @default(0)
+  status        InvoiceStatus  @default(UNPAID)
+  paymentMethod PaymentMethod?
+  paidAt        DateTime?
+  createdAt     DateTime       @default(now())
+
+  clinic    Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient   Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  encounter Encounter? @relation(fields: [encounterId], references: [id], onDelete: SetNull)
+
+  @@unique([clinicId, invoiceNo])
+  @@index([clinicId, status])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  clinicId   String?
+  userId     String?
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json     @default("{}")
+  createdAt  DateTime @default(now())
+
+  clinic Clinic? @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, createdAt])
+}
+
+model LabOrder {
+  id            String         @id @default(cuid())
+  clinicId      String
+  patientId     String
+  doctorId      String
+  encounterId   String?
+  testName      String
+  status        LabOrderStatus @default(ORDERED)
+  resultSummary String         @default("")
+  fee           Int            @default(350)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  clinic    Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient   Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor    Doctor     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  encounter Encounter? @relation(fields: [encounterId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, status])
+}
+
+model Medication {
+  id        String   @id @default(cuid())
+  clinicId  String
+  name      String
+  sku       String
+  stockQty  Int      @default(100)
+  unitPrice Int      @default(25)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, sku])
+  @@index([clinicId])
+}
+
+model PharmacyDispense {
+  id             String         @id @default(cuid())
+  clinicId       String
+  prescriptionId String         @unique
+  patientId      String
+  status         DispenseStatus @default(PENDING)
+  totalAmount    Int            @default(0)
+  dispensedAt    DateTime?
+  createdAt      DateTime       @default(now())
+
+  clinic       Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId, status])
+}

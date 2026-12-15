@@ -1,0 +1,102 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { PaymentMethod } from '@prisma/client';
+import { db } from '@/lib/db';
+import { requireTenantSession } from '@/lib/guard';
+import { apiError } from '@/lib/http';
+
+const createInvoiceSchema = z.object({
+  patientId: z.string().min(1),
+  items: z.array(
+    z.object({
+      label: z.string().min(1),
+      qty: z.number().int().min(1).default(1),
+      rate: z.number().int().min(0),
+    })
+  ),
+  discount: z.number().int().min(0).default(0),
+});
+
+const settleInvoiceSchema = z.object({
+  invoiceId: z.string().min(1),
+  paymentMethod: z.nativeEnum(PaymentMethod),
+});
+
+export async function GET() {
+  try {
+    const { clinicId } = await requireTenantSession('OPD_BILLING', 'canRead');
+    const [clinic, invoices] = await Promise.all([
+      db.clinic.findUniqueOrThrow({
+        where: { id: clinicId },
+        select: { upiId: true, name: true, countryCode: true },
+      }),
+      db.invoice.findMany({
+        where: { clinicId },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+        include: {
+          patient: { select: { id: true, mrn: true, name: true, phone: true } },
+        },
+      }),
+    ]);
+
+    return NextResponse.json({ clinic, invoices });
+  } catch (err) {
+    return apiError(err);
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const { clinicId } = await requireTenantSession('OPD_BILLING', 'canCreate');
+    const parsed = createInvoiceSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+    }
+    const d = parsed.data;
+    const subtotal = d.items.reduce((acc, i) => acc + i.qty * i.rate, 0);
+    const total = Math.max(0, subtotal - d.discount);
+    const count = await db.invoice.count({ where: { clinicId } });
+    const invoiceNo = `INV-${String(count + 1).padStart(5, '0')}`;
+
+    const invoice = await db.invoice.create({
+      data: {
+        clinicId,
+        patientId: d.patientId,
+        invoiceNo,
+        items: d.items,
+        subtotal,
+        discount: d.discount,
+        total,
+        status: 'UNPAID',
+      },
+    });
+
+    return NextResponse.json({ invoice }, { status: 201 });
+  } catch (err) {
+    return apiError(err);
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const { clinicId } = await requireTenantSession('OPD_BILLING', 'canUpdate');
+    const parsed = settleInvoiceSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+    }
+
+    const updated = await db.invoice.updateMany({
+      where: { id: parsed.data.invoiceId, clinicId },
+      data: {
+        status: 'PAID',
+        paymentMethod: parsed.data.paymentMethod,
+        paidAt: new Date(),
+      },
+    });
+
+    return NextResponse.json({ updated });
+  } catch (err) {
+    return apiError(err);
+  }
+}

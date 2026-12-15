@@ -1,3 +1,12 @@
 .wrangler/
 node_modules/
 *.log
+.env
+.env*.local
+.next/
+out/
+dist/
+build/
+.vercel
+*.tsbuildinfo
+next-env.d.ts
