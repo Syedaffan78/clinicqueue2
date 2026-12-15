@@ -421,16 +421,19 @@ function renderBoard() {
     (!linkDate && boardDate && boardDate < todayStr);
   const notStarted = Boolean(linkDate && boardDate && linkDate > boardDate);
   if (ended || notStarted) {
-    $('nowToken').textContent = '—';
-    $('nowToken').classList.add('dim');
+    // A finished day reads as finished: one line of explanation, the clinic name and its
+    // hours, and nothing that looks live. No token, no counter, no doctor status.
+    $('ebNow').hidden = true;
+    $('nowToken').hidden = true;
+    $('nowStats').hidden = true;
     $('nowSub').textContent = ended ? L.ended(linkDate || boardDate) : L.notStarted;
-    $('nowStats').innerHTML = '';
     $('youCard').hidden = true;
     $('youCard').classList.remove('is-turn');
     $('noteBox').innerHTML = '';
-    $('docPill').className = 'pill';
-    $('docText').textContent = '';
-    $('docNote').textContent = '';
+    $('docPill').hidden = true;
+    $('docNote').hidden = true;
+    $('liveBadge').hidden = true;
+    $('installCard').hidden = true;
     return;
   }
 
