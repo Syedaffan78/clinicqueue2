@@ -127,6 +127,8 @@ const params = new URLSearchParams(window.location.search);
 
 const STORAGE_KEY = 'qf.lastToken';
 let clinicId = params.get('c') || '';
+// The day this link was issued for. Empty on links sent before this existed.
+let linkDate = params.get('dt') || '';
 let doctorId = params.get('d') || '';
 let tokenNum = Number(params.get('t') || 0);
 let lang = params.get('l') || '';
@@ -176,6 +178,8 @@ const T = {
     waitHome: '<b>You can wait comfortably.</b> Head over when you are about 15–20 minutes away.',
     noLink: '<b>Open the link your clinic sent you</b> to track your personal token.',
     notFound: t => `Token ${t} was not found for this shift.`,
+    ended: d => `This queue has ended. The link is for ${d}. Ask the clinic for a new link for today's queue.`,
+    notStarted: "The clinic has not opened today's queue yet. This page will show it the moment the desk starts.",
     waitingLbl: 'waiting', totalLbl: 'total today', callClinic: 'Call clinic',
     live: 'Live', reconnecting: 'Reconnecting', connecting: 'Connecting', updated: 'Updated'
   },
@@ -198,6 +202,8 @@ const T = {
     waitHome: '<b>Puedes esperar tranquilo.</b> Acércate cuando falten unos 20 minutos.',
     noLink: '<b>Abre el enlace que envió tu clínica</b> para ver tu turno.',
     notFound: t => `No se encontró el turno ${t} para hoy.`,
+    ended: d => `Esta cola ha terminado. El enlace es del ${d}. Pide a la clínica un enlace nuevo para la cola de hoy.`,
+    notStarted: "La clínica aún no ha abierto la cola de hoy. Esta página la mostrará en cuanto abra.",
     waitingLbl: 'esperando', totalLbl: 'total hoy', callClinic: 'Llamar a la clínica',
     live: 'En vivo', reconnecting: 'Reconectando', connecting: 'Conectando', updated: 'Actualizado'
   },
@@ -220,6 +226,8 @@ const T = {
     waitHome: '<b>يمكنك الانتظار في المنزل.</b> توجّه للعيادة قبل دورك بـ 20 دقيقة.',
     noLink: '<b>افتح الرابط الذي أرسلته العيادة</b> لمتابعة رقمك.',
     notFound: t => `الرقم ${t} غير موجود لهذه الفترة.`,
+    ended: d => `انتهى هذا الطابور. الرابط بتاريخ ${d}. اطلب من العيادة رابطًا جديدًا لطابور اليوم.`,
+    notStarted: "لم تفتح العيادة طابور اليوم بعد. ستظهر هذه الصفحة الطابور فور بدء الاستقبال.",
     waitingLbl: 'بالانتظار', totalLbl: 'الإجمالي اليوم', callClinic: 'اتصل بالعيادة',
     live: 'مباشر', reconnecting: 'إعادة الاتصال', connecting: 'جاري الاتصال', updated: 'آخر تحديث'
   },
@@ -242,6 +250,8 @@ const T = {
     waitHome: '<b>Vous pouvez patienter chez vous.</b> Venez à environ 20 min de votre tour.',
     noLink: '<b>Ouvrez le lien envoyé par la clinique</b> pour suivre votre numéro.',
     notFound: t => `Numéro ${t} introuvable pour cette séance.`,
+    ended: d => `Cette file est terminée. Le lien date du ${d}. Demandez un nouveau lien à la clinique pour la file du jour.`,
+    notStarted: "La clinique n'a pas encore ouvert la file du jour. Cette page l'affichera dès l'ouverture.",
     waitingLbl: 'en attente', totalLbl: 'total aujourd’hui', callClinic: 'Appeler la clinique',
     live: 'En direct', reconnecting: 'Reconnexion', connecting: 'Connexion', updated: 'Mis à jour'
   },
@@ -264,6 +274,8 @@ const T = {
     waitHome: '<b>आप घर पर इंतज़ार कर सकते हैं।</b> 20 मिनट पहले निकलें।',
     noLink: '<b>क्लिनिक का भेजा लिंक खोलें</b> अपना टोकन देखने के लिए।',
     notFound: t => `इस शिफ्ट में टोकन ${t} नहीं मिला।`,
+    ended: d => `यह कतार समाप्त हो गई है। यह लिंक ${d} का है। आज की कतार के लिए क्लिनिक से नया लिंक लें।`,
+    notStarted: "क्लिनिक ने आज की कतार अभी शुरू नहीं की है। डेस्क शुरू होते ही यह पेज कतार दिखाएगा।",
     waitingLbl: 'इंतज़ार में', totalLbl: 'आज कुल', callClinic: 'क्लिनिक को कॉल करें',
     live: 'लाइव', reconnecting: 'फिर जुड़ रहा है', connecting: 'जुड़ रहा है', updated: 'अपडेट'
   },
@@ -286,6 +298,8 @@ const T = {
     waitHome: '<b>ನೀವು ಮನೆಯಲ್ಲಿ ಕಾಯಬಹುದು.</b> 20 ನಿಮಿಷ ಬಾಕಿ ಇದ್ದಾಗ ಹೊರಡಿ.',
     noLink: '<b>ಕ್ಲಿನಿಕ್ ಕಳುಹಿಸಿದ ಲಿಂಕ್ ತೆರೆಯಿರಿ</b> ನಿಮ್ಮ ಟೋಕನ್ ನೋಡಲು.',
     notFound: t => `ಟೋಕನ್ ${t} ಸಿಗುತ್ತಿಲ್ಲ.`,
+    ended: d => `ಈ ಸರದಿ ಮುಗಿದಿದೆ. ಈ ಲಿಂಕ್ ${d} ದ್ದು. ಇಂದಿನ ಸರದಿಗೆ ಕ್ಲಿನಿಕ್‌ನಿಂದ ಹೊಸ ಲಿಂಕ್ ಪಡೆಯಿರಿ.`,
+    notStarted: "ಕ್ಲಿನಿಕ್ ಇಂದಿನ ಸರದಿಯನ್ನು ಇನ್ನೂ ತೆರೆದಿಲ್ಲ. ಡೆಸ್ಕ್ ಪ್ರಾರಂಭವಾದ ಕೂಡಲೇ ಈ ಪುಟ ತೋರಿಸುತ್ತದೆ.",
     waitingLbl: 'ಕಾಯುತ್ತಿದ್ದಾರೆ', totalLbl: 'ಇಂದಿನ ಒಟ್ಟು', callClinic: 'ಕ್ಲಿನಿಕ್‌ಗೆ ಕರೆ ಮಾಡಿ',
     live: 'ಲೈವ್', reconnecting: 'ಮತ್ತೆ ಸಂಪರ್ಕಿಸುತ್ತಿದೆ', connecting: 'ಸಂಪರ್ಕಿಸುತ್ತಿದೆ', updated: 'ಬದಲಾಗಿದೆ'
   },
@@ -308,6 +322,8 @@ const T = {
     waitHome: '<b>तुम्ही घरी थांबू शकता.</b> 20 मिनिटे आधी निघा.',
     noLink: '<b>क्लिनिकने पाठवलेली लिंक उघडा</b> तुमचे टोकन पाहण्यासाठी.',
     notFound: t => `टोकन ${t} सापडले नाही.`,
+    ended: d => `ही रांग संपली आहे. ही लिंक ${d} ची आहे. आजच्या रांगेसाठी क्लिनिककडून नवीन लिंक घ्या.`,
+    notStarted: "क्लिनिकने आजची रांग अजून सुरू केलेली नाही. डेस्क सुरू होताच हे पान रांग दाखवेल.",
     waitingLbl: 'वाट पाहत', totalLbl: 'आजचे एकूण', callClinic: 'क्लिनिकला कॉल करा',
     live: 'लाइव्ह', reconnecting: 'पुन्हा जोडत आहे', connecting: 'जोडत आहे', updated: 'अपडेट'
   },
@@ -330,6 +346,8 @@ const T = {
     waitHome: '<b>آپ گھر پر انتظار کر سکتے ہیں۔</b> 20 منٹ پہلے نکلیں۔',
     noLink: '<b>کلینک کا بھیجا لنک کھولیں</b> اپنا ٹوکن دیکھنے کے لیے۔',
     notFound: t => `ٹوکن ${t} نہیں ملا۔`,
+    ended: d => `یہ قطار ختم ہو گئی ہے۔ یہ لنک ${d} کا ہے۔ آج کی قطار کے لیے کلینک سے نیا لنک لیں۔`,
+    notStarted: "کلینک نے آج کی قطار ابھی شروع نہیں کی۔ ڈیسک شروع ہوتے ہی یہ صفحہ قطار دکھا دے گا۔",
     waitingLbl: 'انتظار میں', totalLbl: 'آج کل', callClinic: 'کلینک کو کال کریں',
     live: 'لائیو', reconnecting: 'دوبارہ جڑ رہا ہے', connecting: 'جڑ رہا ہے', updated: 'اپ ڈیٹ'
   }
@@ -394,6 +412,27 @@ function renderBoard() {
   $('clinicMark').innerHTML = board.clinicLogo
     ? `<img src="${board.clinicLogo}" alt="">`
     : (board.clinicName || 'Q').slice(0, 1).toUpperCase();
+
+  // An old link must never read as a live queue. Token numbers restart every day, so
+  // without this check yesterday's link could show today's token 015 as "your turn".
+  const boardDate = board.date || '';
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const ended = (linkDate && boardDate && linkDate < boardDate) ||
+    (!linkDate && boardDate && boardDate < todayStr);
+  const notStarted = Boolean(linkDate && boardDate && linkDate > boardDate);
+  if (ended || notStarted) {
+    $('nowToken').textContent = '—';
+    $('nowToken').classList.add('dim');
+    $('nowSub').textContent = ended ? L.ended(linkDate || boardDate) : L.notStarted;
+    $('nowStats').innerHTML = '';
+    $('youCard').hidden = true;
+    $('youCard').classList.remove('is-turn');
+    $('noteBox').innerHTML = '';
+    $('docPill').className = 'pill';
+    $('docText').textContent = '';
+    $('docNote').textContent = '';
+    return;
+  }
 
   if (board.clinicPhone) {
     $('callWrap').hidden = false;

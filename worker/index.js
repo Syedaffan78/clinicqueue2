@@ -381,14 +381,14 @@ export default {
       if (out.action === 'book' && canWrite && clinic) {
         const doc = await readClinic(env, await googleToken(env), clinic.id);
         const alloc = await allocateTokenRest(env, await googleToken(env), doc, today, out.booking);
-        const track = (env.APP_BASE_URL || '') + '/patient.html?c=' + encodeURIComponent(doc.id) + '&d=' + encodeURIComponent(alloc.doctorId) + '&t=' + alloc.token;
+        const track = (env.APP_BASE_URL || '') + '/patient.html?c=' + encodeURIComponent(doc.id) + '&d=' + encodeURIComponent(alloc.doctorId) + '&t=' + alloc.token + '&dt=' + today;
         const msg = bookingReply(doc, alloc.token, alloc.ahead, facts.avgMins, track);
         msg.to = inbound.waId;
         out.replies = [msg];
       } else if (out.action === 'book') {
         // No service account yet: show the exact reply the patient would get, with a sample token.
         const sample = todayCount + 1;
-        const track = (env.APP_BASE_URL || '') + '/patient.html?c=' + encodeURIComponent(clinic ? clinic.id : inbound.clinic) + '&d=sample&t=' + sample;
+        const track = (env.APP_BASE_URL || '') + '/patient.html?c=' + encodeURIComponent(clinic ? clinic.id : inbound.clinic) + '&d=sample&t=' + sample + '&dt=' + today;
         const msg = bookingReply(clinic || { name: inbound.clinic, upiId: '' }, sample, todayCount, facts.avgMins, track);
         msg.to = inbound.waId;
         out.replies = [msg];

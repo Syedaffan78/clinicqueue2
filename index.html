@@ -396,12 +396,12 @@ function getDateKey() {
 }
 
 function makePatientMessage(p) {
-  const link = getPatientTrackUrl(clinic.id, doctor.id, p.token, p.lang);
+  const link = getPatientTrackUrl(clinic.id, doctor.id, p.token, p.lang, getDateKey());
   return `Hello ${p.name}, your appointment at ${clinic.name} (${doctor.name}) is booked.\n\nToken: #${padToken(p.token)}\nLive queue tracker: ${link}\n\nOpen the link anytime to see the live token number, doctor status, and wait time.`;
 }
 
 function showRecent(p) {
-  const link = getPatientTrackUrl(clinic.id, doctor.id, p.token, p.lang);
+  const link = getPatientTrackUrl(clinic.id, doctor.id, p.token, p.lang, getDateKey());
   $('recentTitle').textContent = `Token #${padToken(p.token)} · ${p.name} — ready to send`;
   $('recentWaBtn').href = buildWhatsAppUrl(p.countryCode, p.phone, makePatientMessage(p));
   $('recentOpenBtn').href = link;
@@ -451,7 +451,7 @@ function renderDesk() {
   const graceEnd = graceEndsMs(clinic.renewsAt);
   const overdue = graceEnd > 0 && Date.now() > graceEnd;
   const link = $('previewPatientLink');
-  if (link && clinic && doctor) link.href = getPatientTrackUrl(clinic.id, doctor.id, 1, 'en');
+  if (link && clinic && doctor) link.href = getPatientTrackUrl(clinic.id, doctor.id, 1, 'en', getDateKey());
   $('waPreviewCard').hidden = !(Store.isDemo() && clinic.plan === 'Ultra');
 
   const paused = pausedByHand || overdue;
@@ -869,7 +869,7 @@ async function waAdvance() {
       return;
     }
     const ahead = (queue.patients || []).filter(p => p.status === 'waiting').length;
-    const track = getPatientTrackUrl(clinic.id, doctor.id, token, 'en');
+    const track = getPatientTrackUrl(clinic.id, doctor.id, token, 'en', getDateKey());
     waBubble('Token ' + padToken(token) + ' for ' + escapeHtml(clinic.name) + '.<br>' + ahead + ' patients ahead of you.<br>Track it live: <span style="word-break:break-all">' + escapeHtml(track.replace(/^https?:\/\//, '')) + '</span><br>Pay at the desk.', 'them');
     $('waResult').hidden = false;
     $('waResult').textContent = 'Token ' + padToken(token) + ' is now in the desk queue below, marked as booked from WhatsApp. Nothing was sent to a real phone.';

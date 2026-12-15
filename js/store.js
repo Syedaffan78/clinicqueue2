@@ -96,12 +96,15 @@ export function buildWhatsAppUrl(countryCode, phone, message) {
   return `https://wa.me/${full}?text=${encodeURIComponent(message)}`;
 }
 
-export function getPatientTrackUrl(clinicId, doctorId, token, lang = 'en') {
+export function getPatientTrackUrl(clinicId, doctorId, token, lang = 'en', dateKey = '') {
   const base = new URL('patient.html', window.location.href);
   base.searchParams.set('c', clinicId);
   base.searchParams.set('d', doctorId);
   if (token) base.searchParams.set('t', String(token));
   if (lang) base.searchParams.set('l', lang);
+  // The day the token belongs to. Without it an old link would open today's queue and,
+  // because token numbers restart every day, could show another patient's turn as yours.
+  if (dateKey) base.searchParams.set('dt', String(dateKey));
   try {
     const d = new URLSearchParams(window.location.search).get('demo');
     if (d) base.searchParams.set('demo', d);
