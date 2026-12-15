@@ -27,12 +27,73 @@ export const APP_CONFIG = {
 };
 
 export const PLAN_LIMITS = {
-  Basic: 100,
-  Solo: 100,
-  Pro: 200,
-  Ultra: 300,
-  Hospital: 300
+  Basic: 50,
+  Pro: 150,
+  Ultra: 300
 };
+
+// Doctors a clinic may run on each plan. Ultra has no practical limit.
+export const PLAN_MAX_DOCTORS = { Basic: 1, Pro: 2, Ultra: 4 };
+
+// Plans allowed to book appointments from the WhatsApp chat.
+export const CHAT_BOOKING_PLANS = ['Ultra'];
+
+// Amount billed per month for each plan. Placeholder amounts until the owner confirms them.
+export const PLAN_PRICES = { Basic: 3999, Pro: 5999, Ultra: 14999 };
+
+// Days a clinic keeps working after its renewal date before it pauses itself.
+export const GRACE_DAYS = 3;
+
+// Yearly billing is ten months of the monthly price, so two months come free.
+export const YEARLY_MONTHS = 12;
+
+export function planAmount(plan, billing) {
+  const monthly = PLAN_PRICES[plan] || PLAN_PRICES.Basic;
+  return billing === 'yearly' ? monthly * 10 : monthly;
+}
+
+export function monthsForBilling(billing) {
+  return billing === 'yearly' ? YEARLY_MONTHS : 1;
+}
+
+export function billingLabel(billing) {
+  return billing === 'yearly' ? 'year' : 'month';
+}
+
+/* ---------- Renewal window helpers (dates are YYYY-MM-DD strings) ---------- */
+
+// Adds calendar months without shifting the billing day. Clamps to the end of a short month.
+export function addMonths(dateStr, n) {
+  const base = dateStr ? new Date(dateStr + 'T00:00:00') : new Date();
+  const day = base.getDate();
+  const first = new Date(base.getFullYear(), base.getMonth() + n, 1);
+  const lastDay = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  first.setDate(Math.min(day, lastDay));
+  const y = first.getFullYear();
+  const m = String(first.getMonth() + 1).padStart(2, '0');
+  const d = String(first.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+// Last moment the clinic may still work: end of the renewal date plus the grace days.
+export function graceEndsMs(dateStr) {
+  if (!dateStr) return 0;
+  const t = new Date(dateStr + 'T23:59:59').getTime();
+  return Number.isFinite(t) ? t + GRACE_DAYS * 86400000 : 0;
+}
+
+// A clinic is paused when an admin paused it, or when its grace days have run out.
+export function isClinicPaused(clinic) {
+  if (!clinic) return false;
+  if (clinic.status === 'suspended') return true;
+  const ends = graceEndsMs(clinic.renewsAt);
+  return ends > 0 && Date.now() > ends;
+}
+
+export function todayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 export const COUNTRY_CODES = [
   { code: '91', label: 'IN +91' },

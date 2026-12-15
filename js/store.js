@@ -2,8 +2,29 @@ import { APP_CONFIG } from '../config.js';
 
 const LOCKOUT_KEY = 'qf.loginLock';
 const DEMO_KEY = 'qf.demo.v1';
+
+// Each plan has its own demo world, so three links can be opened side by side without
+// sharing state: ?demo=basic, ?demo=pro, ?demo=ultra (plain ?demo=1 is Pro).
+export function demoProfile() {
+  try {
+    const v = new URLSearchParams(location.search).get('demo') || '';
+    return ['basic', 'pro', 'ultra'].includes(v) ? v : 'pro';
+  } catch (_) { return 'pro'; }
+}
+function demoKey() { return DEMO_KEY + '::' + demoProfile(); }
 const DEMO_USER_KEY = 'qf.demo.user';
 const CHANNEL_NAME = 'qf-live-sync';
+const PROVISION_APP = 'qf-provisioner';
+
+// Readable first password for a new clinic login: easy to read out on the phone,
+// long enough for Firebase.
+export function generatePassword() {
+  const words = ['amber', 'bridge', 'cedar', 'delta', 'ember', 'falcon', 'garden', 'harbor',
+    'indigo', 'juniper', 'kettle', 'lumen', 'maple', 'nectar', 'onyx', 'pepper',
+    'quartz', 'river', 'summit', 'tulip', 'umber', 'velvet', 'willow', 'yonder'];
+  const pick = () => words[Math.floor(Math.random() * words.length)];
+  return `${pick()}-${pick()}-${1000 + Math.floor(Math.random() * 9000)}`;
+}
 
 export const isFirebaseConfigured = () =>
   Boolean(APP_CONFIG.firebase && APP_CONFIG.firebase.apiKey && APP_CONFIG.firebase.projectId);
@@ -81,6 +102,10 @@ export function getPatientTrackUrl(clinicId, doctorId, token, lang = 'en') {
   base.searchParams.set('d', doctorId);
   if (token) base.searchParams.set('t', String(token));
   if (lang) base.searchParams.set('l', lang);
+  try {
+    const d = new URLSearchParams(window.location.search).get('demo');
+    if (d) base.searchParams.set('demo', d);
+  } catch (_) {}
   return base.toString();
 }
 
@@ -112,76 +137,136 @@ export function clearLoginLockout() {
 }
 
 /* ---------- Demo Seed Data (used only when Firebase is not configured yet) ---------- */
-function seedDemoData() {
-  const today = todayKey('Europe/London');
+const INDIAN_NAMES = [
+  'Ramesh Patil', 'Sunita Deshmukh', 'Aarav Kulkarni', 'Fatima Sheikh', 'Ganesh Naik',
+  'Priya Menon', 'Imran Qureshi', 'Lakshmi Hegde', 'Vijay Jadhav', 'Anita Joshi',
+  'Suresh Gowda', 'Neha Kamble', 'Rahul Shetty', 'Zoya Ansari', 'Manjunath Rao',
+  'Kavita Pawar', 'Deepak Chavan', 'Asha Biradar', 'Naveen Reddy', 'Shabana Begum',
+  'Prakash Salunke', 'Rekha Nair', 'Yusuf Khan', 'Meenakshi Iyer', 'Santosh Bhat',
+  'Farida Shaikh', 'Girish Hosur', 'Anjali More', 'Basavaraj Patil', 'Nasreen Fatima'
+];
+const LANGS = ['en', 'hi', 'kn', 'mr', 'ur'];
+
+const DEMO_PROFILES = {
+  basic: {
+    clinicId: 'sharma-clinic',
+    name: 'Sharma Clinic',
+    phone: '+91 98450 22110',
+    opdHours: '9:30 AM - 1:30 PM \u00b7 5:30 PM - 8:30 PM',
+    plan: 'Basic',
+    ownerEmail: 'demo@sharmaclinic.example',
+    staffEmails: ['reception@sharmaclinic.example'],
+    doctors: [
+      { id: 'dr-sharma', name: 'Dr. Rakesh Sharma', specialty: 'General Physician', defaultMins: 12, shifts: ['Morning', 'Evening'] }
+    ],
+    perShift: 11,
+    doneShare: 0.35
+  },
+  pro: {
+    clinicId: 'nirmal-clinic',
+    name: 'Nirmal Multispeciality Clinic',
+    phone: '+91 98450 33220',
+    opdHours: '9:00 AM - 1:00 PM \u00b7 5:00 PM - 8:30 PM',
+    plan: 'Pro',
+    ownerEmail: 'demo@nirmalclinic.example',
+    staffEmails: ['reception@nirmalclinic.example'],
+    doctors: [
+      { id: 'dr-deshpande', name: 'Dr. Anjali Deshpande', specialty: 'General Medicine', defaultMins: 10, shifts: ['Morning', 'Evening'] },
+      { id: 'dr-rao', name: 'Dr. Vikram Rao', specialty: 'Orthopaedics', defaultMins: 12, shifts: ['Morning', 'Evening'] }
+    ],
+    perShift: 22,
+    doneShare: 0.3
+  },
+  ultra: {
+    clinicId: 'sanjeevani-hospital',
+    name: 'Sanjeevani Hospital',
+    phone: '+91 98450 77880',
+    opdHours: '8:30 AM - 1:30 PM \u00b7 4:30 PM - 9:00 PM',
+    plan: 'Ultra',
+    ownerEmail: 'demo@sanjeevanihospital.example',
+    staffEmails: ['reception@sanjeevanihospital.example'],
+    doctors: [
+      { id: 'dr-iyer', name: 'Dr. Meera Iyer', specialty: 'General Medicine', defaultMins: 8, shifts: ['Morning', 'Evening'] },
+      { id: 'dr-nair', name: 'Dr. Arjun Nair', specialty: 'Cardiology', defaultMins: 12, shifts: ['Morning', 'Evening'] },
+      { id: 'dr-qureshi', name: 'Dr. Farhan Qureshi', specialty: 'Orthopaedics', defaultMins: 10, shifts: ['Morning', 'Evening'] },
+      { id: 'dr-kulkarni', name: 'Dr. Sneha Kulkarni', specialty: 'Paediatrics', defaultMins: 9, shifts: ['Morning', 'Evening'] }
+    ],
+    perShift: 30,
+    doneShare: 0.35
+  }
+};
+
+function makePatients(prefix, count, seedBase, doneShare) {
   const now = Date.now();
-  const clinics = {
-    'cedar-health': {
-      id: 'cedar-health',
-      name: 'Cedar Health Clinic',
-      logoUrl: '',
-      phone: '+44 20 7946 0192',
-      countryCode: '44',
-      timezone: 'Europe/London',
-      currency: 'GBP',
-      opdHours: '9:00 AM - 1:00 PM · 4:00 PM - 7:30 PM',
-      plan: 'Pro',
-      status: 'active',
-      planStartedAt: today,
-      renewsAt: new Date(now + 30 * 86400000).toISOString().slice(0, 10),
-      ownerEmail: 'demo@cedarhealth.example',
-      staffEmails: ['reception@cedarhealth.example'],
-      doctors: [
-        { id: 'dr-patel', name: 'Dr. Maya Patel', specialty: 'General Physician', defaultMins: 10, shifts: ['Morning', 'Evening'] },
-        { id: 'dr-okafor', name: 'Dr. Daniel Okafor', specialty: 'Pediatrics', defaultMins: 12, shifts: ['Morning', 'Evening'] }
-      ]
-    },
-    'al-noor-clinic': {
-      id: 'al-noor-clinic',
-      name: 'Al-Noor Care Center',
-      logoUrl: '',
-      phone: '+91 98450 00112',
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const token = i + 1;
+    const name = INDIAN_NAMES[(seedBase + i) % INDIAN_NAMES.length];
+    const phone = '98' + String(45000000 + ((seedBase * 977 + i * 613) % 999999)).slice(0, 8);
+    const done = token <= Math.round(count * doneShare);
+    const serving = !done && token === Math.round(count * doneShare) + 1;
+    out.push({
+      id: prefix + token,
+      token,
+      name,
+      phone,
       countryCode: '91',
-      timezone: 'Asia/Kolkata',
-      currency: 'INR',
-      opdHours: '11:00 AM - 2:00 PM · 6:00 PM - 9:00 PM',
-      plan: 'Ultra',
-      status: 'active',
-      planStartedAt: today,
-      renewsAt: new Date(now + 30 * 86400000).toISOString().slice(0, 10),
-      ownerEmail: 'demo@alnoor.example',
-      staffEmails: ['desk@alnoor.example'],
-      doctors: [
-        { id: 'dr-khan', name: 'Dr. Imran Khan', specialty: 'Internal Medicine', defaultMins: 8, shifts: ['Morning', 'Evening'] }
-      ]
-    }
+      lang: LANGS[(seedBase + i) % LANGS.length],
+      status: done ? 'done' : (serving ? 'serving' : 'waiting'),
+      addedAt: now - (count - i) * 6 * 60000,
+      calledAt: done || serving ? now - (count - i) * 4 * 60000 : null,
+      doneAt: done ? now - (count - i) * 3 * 60000 : null,
+      followUpDate: ''
+    });
+  }
+  return out;
+}
+
+function seedDemoData() {
+  const profile = DEMO_PROFILES[demoProfile()] || DEMO_PROFILES.pro;
+  const today = todayKey('Asia/Kolkata');
+  const now = Date.now();
+  const clinic = {
+    id: profile.clinicId,
+    name: profile.name,
+    logoUrl: '',
+    phone: profile.phone,
+    countryCode: '91',
+    timezone: 'Asia/Kolkata',
+    currency: 'INR',
+    opdHours: profile.opdHours,
+    plan: profile.plan,
+    billing: 'monthly',
+    status: 'active',
+    planStartedAt: today,
+    renewsAt: new Date(now + 30 * 86400000).toISOString().slice(0, 10),
+    ownerEmail: profile.ownerEmail,
+    staffEmails: profile.staffEmails.slice(),
+    doctors: profile.doctors.map(d => ({ ...d, shifts: d.shifts.slice() }))
   };
 
-  const qKey = `dr-patel_${today}_Morning`;
-  const demoPatients = [
-    { id: 'p1', token: 1, name: 'Hannah Brooks', phone: '7700900111', countryCode: '44', lang: 'en', status: 'done', addedAt: now - 3600000, calledAt: now - 3000000, doneAt: now - 2400000, followUpDate: '' },
-    { id: 'p2', token: 2, name: 'Omar Al-Mansoor', phone: '7700900222', countryCode: '44', lang: 'ar', status: 'serving', addedAt: now - 2500000, calledAt: now - 420000, doneAt: null, followUpDate: '' },
-    { id: 'p3', token: 3, name: 'Elena Morales', phone: '7700900333', countryCode: '44', lang: 'es', status: 'waiting', addedAt: now - 1500000, calledAt: null, doneAt: null, followUpDate: '' },
-    { id: 'p4', token: 4, name: 'Aarav Kulkarni', phone: '9845000444', countryCode: '91', lang: 'kn', status: 'waiting', addedAt: now - 900000, calledAt: null, doneAt: null, followUpDate: '' }
-  ];
+  const clinics = { [clinic.id]: clinic };
+  const queues = {};
+  const publicQueues = {};
 
-  const queueObj = {
-    doctorState: 'in',
-    doctorBackAt: null,
-    nextToken: 5,
-    patients: demoPatients
-  };
+  profile.doctors.forEach((doc, di) => {
+    ['Morning', 'Evening'].forEach((shift, si) => {
+      const count = Math.max(3, Math.round(profile.perShift * (shift === 'Morning' ? 1 : 0.75)));
+      const patients = makePatients(`${doc.id}-${shift[0].toLowerCase()}-`, count, di * 7 + si * 3 + 1, profile.doneShare);
+      const queueObj = { doctorState: 'in', doctorBackAt: null, nextToken: count + 1, patients };
+      queues[`${clinic.id}::${doc.id}_${today}_${shift}`] = queueObj;
+      if (shift === 'Evening') {
+        publicQueues[`${clinic.id}_${doc.id}`] = buildPublicBoard(clinic, doc, shift, today, queueObj);
+      }
+    });
+  });
 
-  const queues = { [`cedar-health::${qKey}`]: queueObj };
-  const publicQueues = {
-    'cedar-health_dr-patel': buildPublicBoard(clinics['cedar-health'], clinics['cedar-health'].doctors[0], 'Morning', today, queueObj)
-  };
   return { clinics, queues, publicQueues };
 }
 
 function readDemo() {
   try {
-    const raw = localStorage.getItem(DEMO_KEY);
+    const raw = localStorage.getItem(demoKey());
     if (raw) return JSON.parse(raw);
   } catch (_) {}
   const seeded = seedDemoData();
@@ -190,7 +275,7 @@ function readDemo() {
 }
 
 function writeDemo(state) {
-  try { localStorage.setItem(DEMO_KEY, JSON.stringify(state)); } catch (_) {}
+  try { localStorage.setItem(demoKey(), JSON.stringify(state)); } catch (_) {}
   try {
     const ch = new BroadcastChannel(CHANNEL_NAME);
     ch.postMessage({ type: 'sync', ts: Date.now() });
@@ -236,7 +321,8 @@ async function probeSuperAdmin() {
 export const Store = {
   isDemo() {
     const params = new URLSearchParams(window.location.search);
-    return !isFirebaseConfigured() || params.get('demo') === '1';
+    const d = params.get('demo');
+    return !isFirebaseConfigured() || d === '1' || ['basic', 'pro', 'ultra'].includes(d);
   },
 
   async onAuth(cb) {
@@ -268,10 +354,11 @@ export const Store = {
       throw new Error(`Too many wrong attempts. Try again in ${Math.ceil(lock.remainingSec / 60)} min.`);
     }
     if (this.isDemo()) {
+      const prof = DEMO_PROFILES[demoProfile()] || DEMO_PROFILES.pro;
       const user = {
         uid: 'demo-user',
-        email: email || 'demo@cedarhealth.example',
-        clinicId: 'cedar-health',
+        email: email || prof.ownerEmail,
+        clinicId: prof.clinicId,
         isSuperAdmin: true
       };
       sessionStorage.setItem(DEMO_USER_KEY, JSON.stringify(user));
@@ -339,6 +426,14 @@ export const Store = {
       const sStaff = await fsMod.getDocs(qStaff);
       if (!sStaff.empty) return { id: sStaff.docs[0].id, ...sStaff.docs[0].data() };
     }
+    // Super Admin with no clinic of their own: if the project holds exactly one clinic,
+    // open that one instead of showing an empty screen.
+    if (user.isSuperAdmin) {
+      try {
+        const snap = await fsMod.getDocs(fsMod.query(fsMod.collection(db, 'clinics'), fsMod.limit(2)));
+        if (snap.size === 1) return { id: snap.docs[0].id, ...snap.docs[0].data() };
+      } catch (_) {}
+    }
     return null;
   },
 
@@ -348,7 +443,7 @@ export const Store = {
       emit();
       const ch = new BroadcastChannel(CHANNEL_NAME);
       ch.onmessage = emit;
-      const onStorage = e => { if (e.key === DEMO_KEY) emit(); };
+      const onStorage = e => { if (e.key === demoKey()) emit(); };
       window.addEventListener('storage', onStorage);
       return () => { ch.close(); window.removeEventListener('storage', onStorage); };
     }
@@ -368,6 +463,136 @@ export const Store = {
     return snap.exists() ? { id: snap.id, ...snap.data() } : null;
   },
 
+  // A clinic owner sends their paid details from the pricing page. The request lands in
+  // the Super Admin portal as "paid, awaiting confirmation"; nobody is charged here.
+  async submitPaymentRequest(req) {
+    const doc = {
+      clinicName: String(req.clinicName || '').trim().slice(0, 120),
+      ownerName: String(req.ownerName || req.doctorName || '').trim().slice(0, 120),
+      phone: String(req.phone || '').replace(/\D/g, '').slice(0, 15),
+      email: String(req.email || '').trim().toLowerCase().slice(0, 254),
+      plan: ['Basic', 'Pro', 'Ultra'].includes(req.plan) ? req.plan : 'Basic',
+      amount: Number(req.amount) || 0,
+      billing: req.billing === 'yearly' ? 'yearly' : 'monthly',
+      reference: String(req.reference || '').trim().slice(0, 40),
+      status: 'details_received',
+      createdAt: Date.now()
+    };
+    if (this.isDemo()) {
+      const state = readDemo();
+      state.requests = state.requests || {};
+      state.requests['req_' + doc.createdAt] = doc;
+      writeDemo(state);
+      return 'req_' + doc.createdAt;
+    }
+    const { db, fsMod } = await initFirebase();
+    const ref = await fsMod.addDoc(fsMod.collection(db, 'requests'), doc);
+    return ref.id;
+  },
+
+  // The owner taps "I have paid" with their reference. This only moves the request to
+  // paid; nothing is ever marked paid by the system, and the Super Admin still confirms.
+  async markRequestPaid(requestId, reference) {
+    const ref = String(reference || '').trim().slice(0, 40);
+    if (this.isDemo()) {
+      const state = readDemo();
+      if (state.requests && state.requests[requestId]) {
+        state.requests[requestId].status = 'paid';
+        state.requests[requestId].reference = ref;
+        state.requests[requestId].paidAt = Date.now();
+      }
+      writeDemo(state);
+      return;
+    }
+    const { db, fsMod } = await initFirebase();
+    await fsMod.updateDoc(fsMod.doc(db, 'requests', requestId), {
+      status: 'paid',
+      reference: ref,
+      paidAt: Date.now()
+    });
+  },
+
+  async cancelPaymentRequest(requestId) {
+    if (this.isDemo()) {
+      const state = readDemo();
+      if (state.requests && state.requests[requestId]) state.requests[requestId].status = 'cancelled';
+      writeDemo(state);
+      return;
+    }
+    const { db, fsMod } = await initFirebase();
+    await fsMod.updateDoc(fsMod.doc(db, 'requests', requestId), {
+      status: 'cancelled',
+      cancelledAt: Date.now()
+    });
+  },
+
+  async listPaymentRequests() {
+    if (this.isDemo()) {
+      const state = readDemo();
+      return Object.entries(state.requests || {}).map(([id, r]) => ({ id, ...r }))
+        .sort((a, b) => b.createdAt - a.createdAt);
+    }
+    const { db, fsMod } = await initFirebase();
+    const snap = await fsMod.getDocs(fsMod.collection(db, 'requests'));
+    return snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  },
+
+  // One tap in Super Admin: create the clinic login, write the clinic record, mark the
+  // request confirmed. The browser creates the login with the public web key (a second
+  // Firebase app, so the admin's own session is untouched); no server key needed.
+  async confirmPaymentRequest(request, clinic, password) {
+    const email = String(request.email || '').trim().toLowerCase();
+    if (this.isDemo()) {
+      const state = readDemo();
+      state.clinics[clinic.id] = clinic;
+      state.requests = state.requests || {};
+      if (state.requests[request.id]) state.requests[request.id].status = 'confirmed';
+      writeDemo(state);
+      return { uid: 'demo-owner', email };
+    }
+
+    const appMod = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js');
+    const authMod = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js');
+    await initFirebase();
+
+    let secondary;
+    try {
+      secondary = appMod.getApp(PROVISION_APP);
+    } catch (_) {
+      secondary = appMod.initializeApp(APP_CONFIG.firebase, PROVISION_APP);
+    }
+    const secondaryAuth = authMod.getAuth(secondary);
+
+    let cred;
+    try {
+      cred = await authMod.createUserWithEmailAndPassword(secondaryAuth, email, password);
+    } catch (err) {
+      const code = String((err && err.code) || '');
+      if (code.includes('email-already-in-use')) {
+        throw new Error('That email already has a login. Use another email, or reset that account first.');
+      }
+      if (code.includes('weak-password')) throw new Error('Password is too weak. Use 6 characters or more.');
+      if (code.includes('invalid-email')) throw new Error('That email does not look right.');
+      throw new Error('Could not create the login: ' + ((err && err.message) || code));
+    }
+
+    try {
+      await this.saveClinic(clinic);
+      const { db, fsMod } = await initFirebase();
+      await fsMod.updateDoc(fsMod.doc(db, 'requests', request.id), {
+        status: 'confirmed',
+        confirmedAt: Date.now(),
+        clinicId: clinic.id
+      });
+      return { uid: cred.user.uid, email };
+    } catch (err) {
+      try { await authMod.deleteUser(cred.user); } catch (_) {}
+      throw new Error('Login made but the clinic record failed: ' + ((err && err.message) || 'permission denied'));
+    } finally {
+      try { await authMod.signOut(secondaryAuth); } catch (_) {}
+    }
+  },
+
   async saveClinic(clinic) {
     if (this.isDemo()) {
       const state = readDemo();
@@ -377,6 +602,69 @@ export const Store = {
     }
     const { db, fsMod } = await initFirebase();
     await fsMod.setDoc(fsMod.doc(db, 'clinics', clinic.id), clinic, { merge: true });
+  },
+
+  // Small public record of the subscription state, so the patient page can tell when a
+  // clinic is paused without being able to read the clinic document itself.
+  async saveClinicStatus(clinic) {
+    const doc = {
+      name: String(clinic.name || '').slice(0, 120),
+      plan: ['Basic', 'Pro', 'Ultra'].includes(clinic.plan) ? clinic.plan : 'Basic',
+      status: clinic.status === 'suspended' ? 'suspended' : 'active',
+      renewsAt: String(clinic.renewsAt || '').slice(0, 10),
+      updatedAt: Date.now()
+    };
+    if (this.isDemo()) {
+      const state = readDemo();
+      state.clinicStatus = state.clinicStatus || {};
+      state.clinicStatus[clinic.id] = doc;
+      writeDemo(state);
+      return;
+    }
+    const { db, fsMod } = await initFirebase();
+    await fsMod.setDoc(fsMod.doc(db, 'clinicStatus', clinic.id), doc);
+  },
+
+  async getClinicStatus(clinicId) {
+    if (this.isDemo()) {
+      const state = readDemo();
+      return (state.clinicStatus || {})[clinicId] || null;
+    }
+    const { db, fsMod } = await initFirebase();
+    const snap = await fsMod.getDoc(fsMod.doc(db, 'clinicStatus', clinicId));
+    return snap.exists() ? snap.data() : null;
+  },
+
+  // Hands out the next token for a queue inside a Firestore transaction, so the desk and
+  // the WhatsApp bot can never read the same counter and hand out the same number.
+  async allocateToken(clinicId, doctorId, dateKey, shift, patient) {
+    const queueKey = `${doctorId}_${dateKey}_${shift}`;
+
+    if (this.isDemo()) {
+      const state = readDemo();
+      const key = `${clinicId}::${queueKey}`;
+      const q = state.queues[key] || { doctorState: 'in', doctorBackAt: null, nextToken: 1, patients: [] };
+      const pts = q.patients || [];
+      const token = Math.max(Number(q.nextToken) || 1, ...pts.map(p => (p.token || 0) + 1), 1);
+      const record = { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), token, status: 'waiting', addedAt: Date.now(), ...patient };
+      q.patients = pts.concat(record);
+      q.nextToken = token + 1;
+      state.queues[key] = q;
+      writeDemo(state);
+      return { token, patient: record };
+    }
+
+    const { db, fsMod } = await initFirebase();
+    const ref = fsMod.doc(db, 'clinics', clinicId, 'queues', queueKey);
+    return await fsMod.runTransaction(db, async tx => {
+      const snap = await tx.get(ref);
+      const q = snap.exists() ? snap.data() : { doctorState: 'in', doctorBackAt: null, nextToken: 1, patients: [] };
+      const pts = Array.isArray(q.patients) ? q.patients : [];
+      const token = Math.max(Number(q.nextToken) || 1, ...pts.map(p => (p.token || 0) + 1), 1);
+      const record = { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), token, status: 'waiting', addedAt: Date.now(), ...patient };
+      tx.set(ref, { ...q, patients: pts.concat(record), nextToken: token + 1 });
+      return { token, patient: record };
+    });
   },
 
   async subscribeQueue(clinicId, doctorId, dateKey, shift, onData) {
@@ -391,7 +679,7 @@ export const Store = {
       emit();
       const ch = new BroadcastChannel(CHANNEL_NAME);
       ch.onmessage = emit;
-      const onStorage = e => { if (e.key === DEMO_KEY) emit(); };
+      const onStorage = e => { if (e.key === demoKey()) emit(); };
       window.addEventListener('storage', onStorage);
       return () => { ch.close(); window.removeEventListener('storage', onStorage); };
     }
@@ -437,7 +725,7 @@ export const Store = {
       emit();
       const ch = new BroadcastChannel(CHANNEL_NAME);
       ch.onmessage = emit;
-      const onStorage = e => { if (e.key === DEMO_KEY) emit(); };
+      const onStorage = e => { if (e.key === demoKey()) emit(); };
       window.addEventListener('storage', onStorage);
       return () => { ch.close(); window.removeEventListener('storage', onStorage); };
     }

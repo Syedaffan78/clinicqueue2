@@ -17,7 +17,7 @@ rules_version = '2';
 //      - timezone: string (optional, 0-64 chars) - IANA timezone identifier
 //      - currency: string (optional, 0-10 chars) - ISO currency code
 //      - opdHours: string (optional, 0-160 chars) - Display string for OPD timings
-//      - plan: string (required, enum: 'Basic' | 'Pro' | 'Ultra' | 'Solo' | 'Hospital', Super Admin only) - Subscription tier
+//      - plan: string (required, enum: 'Basic' | 'Pro' | 'Ultra', Super Admin only) - Subscription tier
 //      - status: string (required, enum: 'active' | 'suspended', Super Admin only) - Account status
 //      - renewsAt: string (optional, '' or YYYY-MM-DD <= 16 chars, Super Admin only) - Subscription renewal date
 //      - planStartedAt: string (optional, '' or YYYY-MM-DD <= 16 chars, Super Admin only) - Subscription start date
@@ -132,6 +132,12 @@ service cloud.firestore {
         isValidSlugId(clinicId, 64) &&
         exists(clinicPath) &&
         get(clinicPath).data.get('status', '') == 'active' &&
+        // Renewal plus the grace days must not have run out. A clinic with no stamp is
+        // treated as live so older documents keep working until they are renewed once.
+        (
+          get(clinicPath).data.get('graceEndsAtMs', 0) == 0 ||
+          request.time.toMillis() < get(clinicPath).data.get('graceEndsAtMs', 0)
+        ) &&
         isStaffOfClinicData(clinicId, get(clinicPath).data);
     }
 
@@ -201,8 +207,10 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'name', 'logoUrl', 'phone', 'countryCode', 'timezone',
           'currency', 'opdHours', 'plan', 'status', 'renewsAt', 'planStartedAt',
-          'ownerEmail', 'staffEmails', 'doctors'
+          'ownerEmail', 'staffEmails', 'doctors',
+          'billing', 'graceEndsAtMs', 'renewals'
         ]) &&
+        (!('billing' in data) || data.billing in ['monthly', 'yearly']) &&
         data.id == clinicId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
         logo is string && (logo == '' || isValidUrl(logo)) &&
@@ -211,7 +219,7 @@ service cloud.firestore {
         tz is string && tz.size() <= 64 &&
         curr is string && curr.size() <= 10 &&
         hours is string && hours.size() <= 160 &&
-        data.plan in ['Basic', 'Pro', 'Ultra', 'Solo', 'Hospital'] &&
+        data.plan in ['Basic', 'Pro', 'Ultra'] &&
         data.status in ['active', 'suspended'] &&
         isValidOptionalIsoDate(renewsAt) &&
         isValidOptionalIsoDate(planStartedAt) &&
@@ -320,6 +328,8 @@ service cloud.firestore {
             request.resource.data.plan == resource.data.plan &&
             request.resource.data.ownerEmail == resource.data.ownerEmail &&
             request.resource.data.get('renewsAt', '') == resource.data.get('renewsAt', '') &&
+            request.resource.data.get('graceEndsAtMs', 0) == resource.data.get('graceEndsAtMs', 0) &&
+            request.resource.data.get('billing', 'monthly') == resource.data.get('billing', 'monthly') &&
             request.resource.data.get('planStartedAt', '') == resource.data.get('planStartedAt', '') &&
             (!('id' in resource.data) || request.resource.data.id == resource.data.id) &&
             (
@@ -363,7 +373,62 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // 4. Default deny catch-all for all other paths.
+    // 4. Paid signup requests sent from the pricing page.
+    //    Anyone can create one, with a strict shape and a fixed starting status;
+    //    only the Super Admin can read or change them. No payment data is stored here.
+    function isValidRequest(data) {
+      return data.keys().hasAll(['clinicName', 'ownerName', 'phone', 'email', 'plan', 'amount', 'reference', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['clinicName', 'ownerName', 'phone', 'email', 'plan', 'amount', 'billing', 'reference', 'status', 'createdAt']) &&
+        (!('billing' in data) || data.billing in ['monthly', 'yearly']) &&
+        data.clinicName is string && data.clinicName.size() >= 1 && data.clinicName.size() <= 120 &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120 &&
+        data.phone is string && data.phone.matches('^[0-9]{6,15}$') &&
+        isValidEmail(data.email) &&
+        data.plan in ['Basic', 'Pro', 'Ultra'] &&
+        data.amount is number && data.amount >= 0 && data.amount <= 1000000 &&
+        data.reference is string && data.reference.size() <= 40 &&
+        data.status in ['details_received', 'paid'] &&
+        isValidEpochMs(data.createdAt);
+    }
+
+    // 4. Public subscription state, one small document per clinic. Public single-document
+    //    read so the patient page can show a neutral "queue not available" notice;
+    //    only Super Admin writes it.
+    match /clinicStatus/{clinicId} {
+      allow get: if true;
+      allow list: if isSuperAdmin();
+      // Super Admin writes it on create, renewal and pause; active staff refresh it on
+      // load so the patient page always has a current renewal date to compare.
+      allow create, update: if isValidSlugId(clinicId, 64) &&
+        (isSuperAdmin() || isActiveClinicStaff(clinicId));
+      allow delete: if isSuperAdmin();
+    }
+
+    match /requests/{requestId} {
+      // A clinic owner fills the form: details land as "details received, payment pending".
+      allow create: if isValidRequest(request.resource.data) && request.resource.data.status == 'details_received';
+      allow get, list: if isSuperAdmin();
+
+      // The same owner may then mark it paid with their reference. Only those three fields
+      // can change, and only once, from details_received to paid.
+      allow update: if (
+          (
+            resource.data.status == 'details_received' &&
+            request.resource.data.status == 'paid' &&
+            request.resource.data.reference is string &&
+            request.resource.data.reference.size() >= 6 &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reference', 'paidAt'])
+          ) ||
+          (
+            isSuperAdmin() &&
+            request.resource.data.get('status', '') in ['confirmed', 'cancelled']
+          )
+        );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // 5. Default deny catch-all for all other paths.
     match /{document=**} {
       allow read, write: if false;
     }

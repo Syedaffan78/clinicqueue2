@@ -33,7 +33,7 @@
 </head>
 <body>
 
-<div id="loginView" class="login-wrap">
+<div id="loginView" class="login-wrap" hidden>
   <div class="card login-card stack">
     <div class="brand">
       <div class="brand-mark">Q</div>
@@ -140,6 +140,7 @@
         <section class="card">
           <div class="eyebrow">Doctors & Wait Defaults</div>
           <div id="doctorsList" class="stack" style="margin-top:12px;"></div>
+          <p id="docLimitNote" class="item-sub" hidden style="margin:10px 0 0;"></p>
           <hr style="border:0;border-top:1px solid var(--border);margin:16px 0;">
           <form id="addDocForm" class="stack">
             <div class="eyebrow">Add a Doctor</div>
@@ -168,7 +169,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script type="module">
-import { COUNTRY_CODES, PLAN_LIMITS } from './config.js';
+import { COUNTRY_CODES, PLAN_LIMITS, PLAN_MAX_DOCTORS } from './config.js';
 import { Store, getPatientTrackUrl } from './js/store.js';
 
 const $ = id => document.getElementById(id);
@@ -205,7 +206,8 @@ function renderOwner() {
 
   const plan = clinic.plan || 'Basic';
   const cap = PLAN_LIMITS[plan] || 100;
-  $('subPlanTitle').textContent = `${plan} Plan · Up to ${cap} patients/day`;
+  const maxDocs = PLAN_MAX_DOCTORS[plan] || 1;
+  $('subPlanTitle').textContent = `${plan} Plan · Up to ${cap} patients/day · ${maxDocs} doctor${maxDocs === 1 ? '' : 's'}`;
   const active = clinic.status !== 'suspended';
   $('subStatusPill').className = 'pill ' + (active ? 'ok' : 'danger');
   $('subStatusPill').innerHTML = `<span class="dot"></span>${active ? 'Active' : 'Paused'}`;
@@ -236,6 +238,16 @@ function renderOwner() {
       </div>
     `;
   }).join('') : `<div style="color:var(--ink-muted);font-size:14px;">No doctors added yet.</div>`;
+
+  // Doctor allowance belongs to the plan: Basic has one and never shows the form,
+  // Pro and Ultra show it until they are full, then a line explains the limit.
+  const limit = PLAN_MAX_DOCTORS[clinic.plan || 'Basic'] || 1;
+  const full = docs.length >= limit;
+  $('addDocForm').hidden = full;
+  $('docLimitNote').hidden = !full;
+  $('docLimitNote').textContent = limit === 1
+    ? 'The Basic plan covers one doctor. Ask us to move to Pro for a second one.'
+    : `Your plan covers ${limit} doctors. Ask us to move to a bigger plan for more.`;
 }
 
 async function loadMyClinic() {
@@ -279,6 +291,11 @@ $('clinicForm').addEventListener('submit', async e => {
 $('addDocForm').addEventListener('submit', async e => {
   e.preventDefault();
   if (!clinic) return;
+  const maxDocs = PLAN_MAX_DOCTORS[clinic.plan || 'Basic'] || 1;
+  if ((clinic.doctors || []).length >= maxDocs) {
+    toast(`Your ${clinic.plan || 'Basic'} plan covers ${maxDocs} doctor${maxDocs === 1 ? '' : 's'}. Ask us to upgrade to add another.`);
+    return;
+  }
   const name = $('dName').value.trim();
   const specialty = $('dSpec').value.trim();
   const defaultMins = Math.max(2, Number($('dMins').value || 10));
@@ -305,10 +322,14 @@ $('doctorsList').addEventListener('click', async e => {
 });
 
 $('demoEnterBtn').hidden = !Store.isDemo();
-$('demoEnterBtn').addEventListener('click', async () => {
-  user = await Store.signIn('demo@cedarhealth.example', 'demo');
+const enterDemo = async () => {
+  user = await Store.signIn('', 'demo');
   showApp();
-});
+};
+$('demoEnterBtn').addEventListener('click', enterDemo);
+if (Store.isDemo() && new URLSearchParams(location.search).get('demo')) {
+  enterDemo().catch(() => {});
+}
 
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -342,6 +363,11 @@ Store.onAuth(u => {
   if (u) { user = u; showApp(); }
   else { $('appView').hidden = true; $('loginView').hidden = false; }
 });
+
+// Safety net: if auth state never resolves, still show the sign-in screen.
+setTimeout(() => {
+  if ($('loginView').hidden && $('appView').hidden) $('loginView').hidden = false;
+}, 6000);
 </script>
 </body>
 </html>

@@ -120,6 +120,7 @@
 
 <script type="module">
 import { Store, padToken } from './js/store.js';
+import { graceEndsMs } from './config.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(window.location.search);
@@ -509,6 +510,26 @@ window.addEventListener('beforeinstallprompt', e => {
 });
 
 applyLangUI();
+// A paused clinic shows a neutral notice instead of the queue. No names, no reason.
+Store.getClinicStatus(clinicId).then(cs => {
+  if (!cs) return;
+  const end = graceEndsMs(cs.renewsAt);
+  const paused = cs.status === 'suspended' || (end > 0 && Date.now() > end);
+  if (!paused) return;
+  const box = document.createElement('div');
+  box.setAttribute('role', 'status');
+  box.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:22px;background:rgba(248,245,236,.97);text-align:center';
+  box.innerHTML =
+    '<div style="max-width:340px">' +
+      '<div style="width:46px;height:46px;border-radius:50%;background:#E9DFCC;display:grid;place-items:center;margin:0 auto 14px">' +
+        '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#234B3C" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>' +
+      '</div>' +
+      '<h2 style="margin:0 0 8px;font-size:20px">Queue not available</h2>' +
+      '<p style="margin:0;color:#5d625d;font-size:15px">This clinic queue is not available right now. Please ask at the reception desk.</p>' +
+    '</div>';
+  document.body.appendChild(box);
+}).catch(() => {});
+
 Store.subscribePublicBoard(clinicId, doctorId, data => {
   board = data;
   renderBoard();

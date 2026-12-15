@@ -78,12 +78,13 @@
   .empty-state { text-align: center; padding: 28px 16px; color: var(--ink-muted); font-size: 14px; }
   .err-msg { font-size: 13px; color: var(--danger); font-weight: 600; min-height: 18px; }
   @media (max-width: 640px) { .plan-bar { border-radius: 18px; } }
+  .chat-tag{background:#E3EFE8;color:#234B3C;border-radius:999px;padding:1px 7px;font-size:11px;font-weight:700}
 </style>
 </head>
 <body>
 
 <!-- Login Screen -->
-<div id="loginView" class="login-wrap">
+<div id="loginView" class="login-wrap" hidden>
   <div class="card login-card">
     <div class="brand">
       <div class="brand-mark">Q</div>
@@ -135,8 +136,32 @@
   <main class="container">
     <div id="demoBanner" class="banner banner-demo" hidden>
       <span>Demo Mode — Changes sync live to Patient View in this browser.</span>
-      <a href="patient.html?c=cedar-health&d=dr-patel&t=3" target="_blank" class="btn btn-sm btn-primary">Preview Patient Link</a>
+      <a href="#" id="previewPatientLink" target="_blank" class="btn btn-sm btn-primary">Preview Patient Link</a>
     </div>
+
+    <!-- Ultra only: a tap-through preview of booking from WhatsApp. Nothing is sent anywhere. -->
+    <section class="card" id="waPreviewCard" hidden>
+      <div class="row-between">
+        <div>
+          <div class="eyebrow">Booking from WhatsApp</div>
+          <h2 style="margin:6px 0 4px;font-size:22px;">What the patient does</h2>
+          <p style="margin:0;font-size:13.5px;color:var(--ink-soft);">A preview of the Ultra feature. No real message is sent.</p>
+        </div>
+        <span class="pill warn"><span class="dot"></span>Preview</span>
+      </div>
+      <div class="wa-wrap">
+        <div class="wa-phone">
+          <div class="wa-bar"><span class="wa-av">Q</span><div><div class="wa-name">QueueFlow Clinic</div><div class="wa-sub">Business account</div></div></div>
+          <div class="wa-chat" id="waChat"></div>
+        </div>
+        <div class="wa-side">
+          <div class="wa-step" id="waStepText">Step 1 of 4</div>
+          <button type="button" class="btn btn-primary" id="waNext">Start the walk-through</button>
+          <button type="button" class="btn btn-soft" id="waReset" hidden>Start again</button>
+          <p class="note" id="waResult" hidden></p>
+        </div>
+      </div>
+    </section>
 
     <!-- Shown when signed-in email has no clinic assigned (e.g., Super Admin account) -->
     <div id="noClinicCard" class="card" hidden>
@@ -327,7 +352,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script type="module">
-import { COUNTRY_CODES, PLAN_LIMITS } from './config.js';
+import { COUNTRY_CODES, PLAN_LIMITS, GRACE_DAYS, graceEndsMs } from './config.js';
 import { Store, padToken, todayKey, computeAvgMins, buildWhatsAppUrl, getPatientTrackUrl } from './js/store.js';
 
 const $ = id => document.getElementById(id);
@@ -396,6 +421,7 @@ function renderPlanBar(ptsCount) {
   if (clinic.renewsAt) {
     const days = Math.ceil((new Date(clinic.renewsAt + 'T23:59:59').getTime() - Date.now()) / 86400000);
     if (days < 0) { renewText = `Renewal overdue (${clinic.renewsAt})`; badgeCls = 'danger'; }
+    else if (days <= 3) { renewText = `Renews ${clinic.renewsAt} (${days}d left, then the desk pauses)`; badgeCls = 'warn'; }
     else if (days <= 5) { renewText = `Renews ${clinic.renewsAt} (${days}d left)`; badgeCls = 'warn'; }
     else { renewText = `Renews ${clinic.renewsAt} (${days}d left)`; badgeCls = 'ok'; }
   }
@@ -412,11 +438,23 @@ function renderDesk() {
     ? `<img src="${clinic.logoUrl}" alt="">`
     : (clinic.name || 'Q').slice(0, 1).toUpperCase();
 
-  const paused = clinic.status === 'suspended';
+  // Paused by hand, or paused by itself because the renewal plus the grace days has passed.
+  const pausedByHand = clinic.status === 'suspended';
+  const graceEnd = graceEndsMs(clinic.renewsAt);
+  const overdue = graceEnd > 0 && Date.now() > graceEnd;
+  const link = $('previewPatientLink');
+  if (link && clinic && doctor) link.href = getPatientTrackUrl(clinic.id, doctor.id, 1, 'en');
+  $('waPreviewCard').hidden = !(Store.isDemo() && clinic.plan === 'Ultra');
+
+  const paused = pausedByHand || overdue;
   $('suspendedCard').hidden = !paused;
   $('deskWorkspace').hidden = paused;
   if (paused) {
-    $('suspendedSub').textContent = `${clinic.name} (${clinic.plan || 'Basic'} Plan) is currently paused. Please contact support to renew your subscription.`;
+    const graceDay = new Date(graceEnd).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    $('suspendedSub').textContent = pausedByHand
+      ? `${clinic.name} (${clinic.plan || 'Basic'} Plan) is currently paused. Please contact support to renew your subscription.`
+      : `${clinic.name} (${clinic.plan || 'Basic'} Plan) paused on its own: the renewal date ${clinic.renewsAt} plus ${GRACE_DAYS} days of grace ended on ${graceDay} with no payment. Renew to open the desk again.`;
+    $('suspendedCard').querySelector('h2').textContent = pausedByHand ? 'Subscription paused' : 'Renewal overdue';
     return;
   }
   if (!doctor) return;
@@ -478,7 +516,7 @@ function renderDesk() {
           <div class="q-tok">${padToken(p.token)}</div>
           <div class="q-info">
             <div class="q-name">${escapeHtml(p.name)}</div>
-            <div class="q-sub">+${escapeHtml(p.countryCode)} ${escapeHtml(p.phone)} · ${(p.lang || 'en').toUpperCase()}${followTag}</div>
+            <div class="q-sub">+${escapeHtml(p.countryCode)} ${escapeHtml(p.phone)} · ${(p.lang || 'en').toUpperCase()}${followTag}${p.source === 'chat' ? ' · <span class="chat-tag">booked from WhatsApp</span>' : ''}</div>
           </div>
         </div>
         <div class="q-actions">
@@ -512,7 +550,7 @@ function populateDoctors(keepDocId) {
   ).join('');
   doctor = docs.find(d => d.id === keepDocId) || docs[0] || null;
   if (doctor) $('doctorSelect').value = doctor.id;
-  if (clinic?.countryCode) $('pCode').value = clinic.countryCode;
+  $('pCode').value = (clinic && clinic.countryCode) || '91';
 }
 
 async function loadClinicContext() {
@@ -536,6 +574,8 @@ async function loadClinicContext() {
 
   $('noClinicCard').hidden = true;
   clinic = myClinic;
+  // Keep the small public status document fresh so patient links know the renewal window.
+  Store.saveClinicStatus(myClinic).catch(() => {});
   populateDoctors();
   syncShiftButtons();
   await attachQueue();
@@ -713,10 +753,15 @@ $('eodBtn').addEventListener('click', () => {
 });
 
 $('demoEnterBtn').hidden = !Store.isDemo();
-$('demoEnterBtn').addEventListener('click', async () => {
+const enterDemo = async () => {
   currentUser = await Store.signIn('demo@cedarhealth.example', 'demo');
   showApp();
-});
+};
+$('demoEnterBtn').addEventListener('click', enterDemo);
+// ?demo=1 goes straight to the demo desk with its fake patients, so a walkthrough needs no login.
+if (Store.isDemo() && new URLSearchParams(location.search).get('demo')) {
+  enterDemo().catch(() => {});
+}
 
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -756,6 +801,83 @@ Store.onAuth(user => {
     $('loginView').hidden = false;
   }
 });
+
+
+/* ---- Ultra demo: tap-through preview of booking from WhatsApp ---- */
+let waStep = 0;
+const waChat = () => $('waChat');
+function waBubble(html, side) {
+  const el = document.createElement('div');
+  el.className = 'wa-b ' + side;
+  el.innerHTML = html;
+  waChat().appendChild(el);
+  requestAnimationFrame(() => el.classList.add('in'));
+  return el;
+}
+function waResetView() {
+  waStep = 0;
+  $('waChat').innerHTML = '';
+  $('waNext').hidden = false;
+  $('waNext').textContent = 'Start the walk-through';
+  $('waReset').hidden = true;
+  $('waResult').hidden = true;
+  $('waStepText').textContent = 'Step 1 of 4';
+}
+async function waAdvance() {
+  if (!clinic || !doctor) return;
+  const name = 'Ravi Kumar';
+  if (waStep === 0) {
+    waBubble('BOOK-' + escapeHtml(clinic.id), 'me');
+    waBubble(escapeHtml(clinic.name) + ': book a token for today?<span class="wa-btn">Book a token</span><span class="wa-meta">reply button</span>', 'them');
+    $('waStepText').textContent = 'Step 2 of 4';
+    $('waNext').textContent = 'Tap "Book a token"';
+    waStep = 1;
+    return;
+  }
+  if (waStep === 1) {
+    waBubble('[taps] Book a token', 'me');
+    waBubble('Reply with the patient name. We will use this WhatsApp number for the token.', 'them');
+    $('waStepText').textContent = 'Step 3 of 4';
+    $('waNext').textContent = 'Send the name';
+    waStep = 2;
+    return;
+  }
+  if (waStep === 2) {
+    waBubble(name, 'me');
+    $('waNext').disabled = true;
+    let token = null;
+    try {
+      const out = await Store.allocateToken(clinic.id, doctor.id, getDateKey(), shift, {
+        name, phone: '9812345678', countryCode: '91', lang: 'en', source: 'chat'
+      });
+      token = out.token;
+    } catch (_) {}
+    $('waNext').disabled = false;
+    if (token === null) {
+      waBubble('Could not add the booking just now.', 'them');
+      return;
+    }
+    const ahead = (queue.patients || []).filter(p => p.status === 'waiting').length;
+    const track = getPatientTrackUrl(clinic.id, doctor.id, token, 'en');
+    waBubble('Token ' + padToken(token) + ' for ' + escapeHtml(clinic.name) + '.<br>' + ahead + ' patients ahead of you.<br>Track it live: <span style="word-break:break-all">' + escapeHtml(track.replace(/^https?:\/\//, '')) + '</span><br>Pay at the desk.', 'them');
+    $('waResult').hidden = false;
+    $('waResult').textContent = 'Token ' + padToken(token) + ' is now in the desk queue below, marked as booked from WhatsApp. Nothing was sent to a real phone.';
+    $('waStepText').textContent = 'Step 4 of 4';
+    $('waNext').hidden = true;
+    $('waReset').hidden = false;
+    waStep = 3;
+    await attachQueue();
+    return;
+  }
+}
+$('waNext').addEventListener('click', () => waAdvance());
+$('waReset').addEventListener('click', () => waResetView());
+waResetView();
+
+
+setTimeout(() => {
+  if ($('loginView').hidden && $('appView').hidden) $('loginView').hidden = false;
+}, 6000);
 </script>
 </body>
 </html>

@@ -2,216 +2,730 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>QueueFlow Clinic · Plans & Payment</title>
-<meta name="description" content="Live OPD queue tracking for clinics. Pick a plan, pay directly via UPI or bank transfer, and get your clinic links fast.">
-<link rel="stylesheet" href="styles.css">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F8F5EC">
+<title>QueueFlow Clinic · Your patients deserve better than waiting rooms</title>
+<meta name="description" content="Live queue for clinics. Reception gives a token, the patient gets a link on WhatsApp, and comes back when it is almost their turn.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Manrope:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;600&family=Noto+Nastaliq+Urdu:wght@400;600&family=Noto+Sans+Kannada:wght@400;600&family=Noto+Sans+Arabic:wght@400;600&display=swap" rel="stylesheet">
 <style>
-  .hero{text-align:center;padding:38px 0 18px}
-  .hero h1{font-size:clamp(28px,6vw,44px);margin:8px 0;line-height:1.1}
-  .hero p{color:var(--ink-soft);max-width:560px;margin:0 auto}
-  .plans{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin:24px 0}
-  .plan{border-radius:28px;padding:24px;cursor:pointer;border:2px solid transparent;transition:transform .2s,border-color .2s}
-  .plan:hover{transform:translateY(-2px)}
-  .plan.sel{border-color:var(--accent)}
-  .plan h3{margin:0 0 4px}
-  .price{font-size:32px;font-weight:700;margin:8px 0}
-  .price small{font-size:14px;color:var(--ink-muted);font-weight:500}
-  .plan ul{padding-left:18px;color:var(--ink-soft);line-height:1.75;margin:10px 0 0}
-  .pay-wrap{max-width:760px;margin:0 auto 36px;display:grid;gap:16px}
-  .pay-grid{display:grid;gap:18px;grid-template-columns:1fr 1fr;align-items:start}
-  @media(max-width:680px){.pay-grid{grid-template-columns:1fr}}
-  .qr-box{text-align:center;padding:16px;border-radius:22px;background:#fff;border:1px solid var(--border)}
-  .qr-box img{width:100%;max-width:240px;height:auto;border-radius:14px;display:block;margin:0 auto}
-  .upi-row{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:12px;flex-wrap:wrap}
-  .upi-id{font-weight:700;font-size:15px;color:var(--ink);word-break:break-all}
-  .bank-list{display:grid;gap:10px}
-  .bank-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;border-radius:18px;background:rgba(255,255,255,.72);border:1px solid var(--border)}
-  .bank-label{font-size:12px;color:var(--ink-muted);display:block}
-  .bank-val{font-size:15px;font-weight:600;color:var(--ink);word-break:break-all}
-  .section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-  .section-head h2{margin:0;font-size:20px}
-  .amt-pill{display:inline-flex;align-items:center;padding:6px 14px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:15px}
-  .fields-2{display:grid;gap:12px;grid-template-columns:1fr 1fr}
-  @media(max-width:560px){.fields-2{grid-template-columns:1fr}}
-  .msg{font-size:14px;color:var(--ink-soft);margin-top:4px}
-  .done-box{text-align:center;padding:12px 4px;display:grid;gap:12px;justify-items:center}
-  .done-box pre{text-align:left;width:100%;white-space:pre-wrap;font-family:inherit;font-size:14px;background:rgba(255,255,255,.8);border:1px solid var(--border);border-radius:18px;padding:14px;margin:0}
+  :root{
+    --cream:#F8F5EC; --forest:#234B3C; --sand:#E9DFCC; --sage:#A9B9A4;
+    --ink:#292D29; --white:#FFFDF8; --terracotta:#C47E61; --border:#DED9CC;
+    --soft:#5d625d;
+    --serif:'DM Serif Display',Georgia,serif; --sans:'Manrope',system-ui,-apple-system,sans-serif;
+    --ease:cubic-bezier(.2,.8,.2,1);
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--cream); color:var(--ink);
+    font-family:var(--sans); font-size:16px; line-height:1.65;
+    -webkit-font-smoothing:antialiased; overflow-x:hidden;
+  }
+  h1,h2,h3{font-family:var(--serif); font-weight:400; line-height:1.12; letter-spacing:-0.01em; margin:0}
+  h1{font-size:44px}
+  h2{font-size:33px}
+  h3{font-size:21px}
+  p{margin:0}
+  a{color:inherit}
+  .wrap{width:100%; max-width:1120px; margin:0 auto; padding:0 22px}
+  .eyebrow{font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--forest); font-weight:700; opacity:.72}
+  .small{font-size:14px; color:var(--soft)}
+  .ico{width:20px; height:20px; flex:none; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+
+  /* nav: solid, no blur (cheap to paint while scrolling) */
+  .nav{position:sticky; top:0; z-index:20; background:var(--cream); border-bottom:1px solid var(--border)}
+  .nav-in{display:flex; align-items:center; justify-content:space-between; gap:14px; height:62px}
+  .brand{display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:-.01em}
+  .brand-mark{width:30px; height:30px; border-radius:9px; background:var(--forest); color:var(--white); display:grid; place-items:center; font-family:var(--serif); font-size:17px}
+  .nav-links{display:none; gap:22px; font-size:14px; font-weight:600}
+  .nav-links a{text-decoration:none; opacity:.8}
+  .nav-cta{background:var(--forest); color:var(--white); text-decoration:none; border-radius:999px; padding:12px 20px; font-size:14px; font-weight:700; min-height:44px; display:inline-flex; align-items:center}
+
+  /* buttons */
+  .btn{min-height:54px; border-radius:999px; border:1px solid transparent; display:inline-flex; align-items:center; justify-content:center; gap:9px; font-family:var(--sans); font-size:16px; font-weight:700; text-decoration:none; cursor:pointer; padding:0 26px; transition:transform .18s var(--ease), background-color .18s ease}
+  .btn:active{transform:scale(.97)}
+  .btn-primary{background:var(--forest); color:var(--white)}
+  .btn-ghost{background:transparent; color:var(--forest); border-color:var(--border)}
+
+  /* hero */
+  .hero{padding:40px 0 34px}
+  .hero h1{margin:14px 0 16px; max-width:16ch}
+  .hero p.lede{font-size:17px; color:#454a45; max-width:44ch}
+  .hero-actions{display:flex; flex-direction:column; gap:12px; margin-top:24px}
+
+  /* live queue card */
+  .queue{margin-top:32px; background:var(--white); border:1px solid var(--border); border-radius:24px; padding:20px; position:relative; overflow:hidden}
+  .queue-top{display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:10px}
+  .qnow small{font-family:var(--sans); font-size:12px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--sage); display:block; margin-bottom:4px}
+  .qnow b{font-family:var(--serif); font-weight:400; font-size:62px; line-height:1; color:var(--forest); display:block}
+  .pill{display:inline-flex; align-items:center; gap:7px; background:var(--sand); border-radius:999px; padding:7px 13px; font-size:12.5px; font-weight:700; color:var(--forest); max-width:100%}
+  .pill.live .dot{background:var(--forest); animation:pulse 1.8s var(--ease) infinite}
+  .dot{width:7px; height:7px; border-radius:50%; background:var(--forest); display:inline-block}
+  @keyframes pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.5);opacity:.55}}
+  .queue-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px}
+  .mini{background:var(--cream); border:1px solid var(--border); border-radius:16px; padding:12px 14px; will-change:transform}
+  .mini b{display:block; font-family:var(--serif); font-weight:400; font-size:25px; line-height:1.2; color:var(--ink)}
+  .mini span{font-size:12.5px; color:var(--soft)}
+  .mini.turn{border-color:var(--forest); background:#eef2ec}
+  .turnline{margin-top:14px; display:flex; align-items:center; gap:9px; font-size:14.5px; font-weight:700; color:var(--forest); min-height:22px}
+  .turnline span{display:inline-block}
+  .num-in{animation:numIn .32s var(--ease)}
+  @keyframes numIn{from{transform:translateY(7px);opacity:0}to{transform:none;opacity:1}}
+
+  /* sections + reveals */
+  section{padding:44px 0}
+  section[id]{scroll-margin-top:74px}
+  .sec-head{max-width:36ch}
+  .sec-head h2{margin-bottom:12px}
+  .rv{opacity:0; transform:translateY(16px); transition:opacity .55s var(--ease), transform .55s var(--ease); transition-delay:var(--d,0ms); will-change:transform,opacity}
+  .rv.in{opacity:1; transform:none}
+  .rv-l{opacity:0; transform:translateX(-14px); transition:opacity .5s var(--ease), transform .5s var(--ease); transition-delay:var(--d,0ms)}
+  .rv-l.in{opacity:1; transform:none}
+
+  /* problem list */
+  .pain{margin-top:24px; display:grid; gap:16px}
+  .pain-item{border-top:1px solid var(--border); padding-top:16px}
+  .pain-item p{font-family:var(--serif); font-size:25px; line-height:1.25; color:var(--forest)}
+  .pain-item span{display:block; margin-top:6px; font-size:15px; color:var(--soft)}
+
+  /* steps */
+  .steps-wrap{margin-top:26px; display:grid; gap:26px}
+  .steps{display:grid; gap:0; position:relative}
+  .step{position:relative; padding:0 0 22px 54px; opacity:.42; transition:opacity .45s var(--ease)}
+  .step.on{opacity:1}
+  .step .n{position:absolute; left:0; top:0; width:36px; height:36px; border-radius:50%; background:var(--white); border:1.5px solid var(--border); color:var(--forest); display:grid; place-items:center; font-weight:700; font-size:15px; transition:background-color .35s ease, color .35s ease, border-color .35s ease, transform .35s var(--ease)}
+  .step.on .n{background:var(--forest); border-color:var(--forest); color:var(--white); transform:scale(1.06)}
+  .step:after{content:""; position:absolute; left:17.5px; top:40px; bottom:4px; width:1.5px; background:var(--border)}
+  .step:last-child:after{display:none}
+  .step h3{margin-bottom:5px}
+  .step p{color:var(--soft); font-size:15px; max-width:34ch}
+
+  /* phone mockup */
+  .phone{width:100%; max-width:270px; margin:0 auto; background:#20251f; border-radius:34px; padding:9px; box-shadow:0 10px 30px rgba(35,75,60,.14)}
+  .phone-in{background:var(--white); border-radius:26px; overflow:hidden}
+  .phone-bar{display:flex; align-items:center; gap:8px; padding:11px 14px; border-bottom:1px solid var(--border); font-size:12.5px; font-weight:700; color:var(--forest)}
+  .phone-body{padding:14px; display:grid; gap:10px; min-height:250px; align-content:start}
+  .bub{background:var(--cream); border:1px solid var(--border); border-radius:14px 14px 14px 4px; padding:10px 12px; font-size:13px; line-height:1.5; color:var(--ink); opacity:0; transform:translateY(10px); transition:opacity .45s var(--ease), transform .45s var(--ease)}
+  .bub.on{opacity:1; transform:none}
+  .bub b{color:var(--forest)}
+  .statuscard{border:1px solid var(--border); border-radius:14px; padding:11px 12px; font-size:12.5px; color:var(--soft); opacity:0; transform:translateY(10px); transition:opacity .45s var(--ease), transform .45s var(--ease)}
+  .statuscard.on{opacity:1; transform:none}
+  .statuscard b{display:block; font-family:var(--serif); font-weight:400; font-size:26px; color:var(--forest); line-height:1.1; margin:2px 0}
+
+  /* feature blocks */
+  .feature{display:grid; gap:18px; margin-top:32px; align-items:center}
+  .demo{background:var(--white); border:1px solid var(--border); border-radius:22px; padding:18px}
+  .status-btns{display:flex; flex-wrap:wrap; gap:8px}
+  .status-btn{min-height:44px; padding:0 15px; border-radius:999px; border:1px solid var(--border); background:var(--cream); font-family:var(--sans); font-size:14px; font-weight:700; color:var(--forest); cursor:pointer; transition:background-color .2s ease, color .2s ease, transform .15s var(--ease)}
+  .status-btn:active{transform:scale(.96)}
+  .status-btn[aria-pressed="true"]{background:var(--forest); color:var(--white); border-color:var(--forest)}
+  .viewer{margin-top:14px; border:1px solid var(--border); border-radius:16px; padding:14px; background:var(--cream); overflow:hidden}
+  .viewer .swap{transition:opacity .22s ease, transform .22s var(--ease)}
+  .viewer.swapping .swap{opacity:0; transform:translateY(8px)}
+  .viewer .state{display:flex; align-items:center; gap:8px; font-weight:700; color:var(--forest); font-size:14px}
+  .viewer .msg{margin-top:8px; font-size:14.5px; color:#454a45}
+  .viewer .msg b{color:var(--forest)}
+
+  /* plans */
+  .billtoggle{display:inline-flex; gap:4px; padding:4px; border:1px solid var(--border); border-radius:999px; background:var(--white); margin-top:18px}
+  .billtoggle button{border:0; background:transparent; font-family:var(--sans); font-size:14px; font-weight:700; color:var(--forest); padding:10px 16px; border-radius:999px; min-height:44px; cursor:pointer; transition:background-color .2s ease, color .2s ease, transform .15s var(--ease)}
+  .billtoggle button:active{transform:scale(.97)}
+  .billtoggle button[aria-pressed="true"]{background:var(--forest); color:var(--white)}
+  .billtoggle .free{display:inline-block; background:var(--sand); color:var(--forest); border-radius:999px; font-size:11px; letter-spacing:.04em; text-transform:uppercase; padding:3px 8px; margin-left:6px}
+  .billtoggle button[aria-pressed="true"] .free{background:var(--white); color:var(--forest)}
+  .plans{display:grid; gap:16px; margin-top:22px}
+  .plan{background:var(--white); border:1px solid var(--border); border-radius:22px; padding:22px; text-align:left; cursor:pointer; font-family:var(--sans); width:100%; transition:transform .2s var(--ease), border-color .2s ease, box-shadow .2s ease}
+  .plan:active{transform:scale(.985)}
+  .plan[aria-pressed="true"]{border-color:var(--forest); box-shadow:0 0 0 1px var(--forest) inset}
+  .plan .tier{font-size:12px; letter-spacing:.14em; text-transform:uppercase; font-weight:700; color:var(--sage)}
+  .plan .price{font-family:var(--serif); font-size:38px; line-height:1.15; color:var(--forest); margin:8px 0 2px}
+  .plan .price small{font-family:var(--sans); font-size:13px; font-weight:600; color:var(--soft)}
+  .plan .who{font-size:14px; color:var(--soft); margin:6px 0 14px}
+  .plan ul{margin:0; padding-left:18px; font-size:14.5px; color:#3c413c}
+  .plan li{margin-bottom:6px}
+  .plan .rec{display:inline-block; background:var(--terracotta); color:var(--white); border-radius:999px; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; padding:4px 10px; margin-bottom:10px}
+  .bar{height:8px; border-radius:99px; background:var(--cream); border:1px solid var(--border); margin-top:14px; overflow:hidden}
+  .bar i{display:block; height:100%; background:var(--forest); border-radius:99px; transform:scaleX(0); transform-origin:left; transition:transform .8s var(--ease) .1s}
+  .plans.in .bar i{transform:scaleX(var(--w,.5))}
+  .barlabel{display:flex; justify-content:space-between; font-size:12px; color:var(--soft); margin-top:6px}
+
+  /* signup */
+  .signup{margin-top:30px; background:var(--white); border:1px solid var(--border); border-radius:26px; padding:22px; position:relative; overflow:hidden}
+  .stage{transition:opacity .32s ease, transform .32s var(--ease)}
+  .stage.out{opacity:0; transform:translateY(-10px)}
+  .stage.pre{opacity:0; transform:translateY(14px)}
+  .field{display:grid; gap:6px; margin-bottom:14px}
+  .field label{font-size:13px; font-weight:700; color:var(--forest)}
+  .input{min-height:52px; border-radius:14px; border:1px solid var(--border); background:var(--cream); padding:0 14px; font-family:var(--sans); font-size:16px; color:var(--ink); width:100%}
+  .input:focus{outline:2px solid var(--sage); outline-offset:1px}
+  .qr{display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin-top:12px}
+  .qr img{width:150px; height:150px; border-radius:14px; border:1px solid var(--border); background:var(--white)}
+  .bank{font-size:14px; color:#3c413c; display:grid; gap:4px}
+  .bank b{color:var(--forest)}
+  .upi-id{font-weight:700; word-break:break-all}
+  .note{font-size:13px; color:var(--soft); margin-top:10px}
+  .done{background:var(--cream); border:1px solid var(--border); border-radius:18px; padding:18px; margin-top:4px}
+  .check{width:44px; height:44px; border-radius:50%; background:var(--forest); color:var(--white); display:grid; place-items:center; margin-bottom:12px}
+  .stepsbar{display:flex; gap:6px; margin-bottom:18px}
+  .stepsbar i{height:4px; border-radius:99px; background:var(--border); flex:1; transition:background-color .3s ease}
+  .stepsbar i.on{background:var(--forest)}
+
+  /* languages */
+  .langs{display:flex; flex-wrap:wrap; gap:8px; margin-top:16px}
+  .lang{border:1px solid var(--border); background:var(--white); border-radius:999px; padding:8px 14px; font-size:14px; font-weight:600}
+  .lang.hi{font-family:'Noto Sans Devanagari',sans-serif}
+  .lang.ur{font-family:'Noto Nastaliq Urdu',serif; padding-top:12px}
+  .lang.kn{font-family:'Noto Sans Kannada',sans-serif}
+  .lang.ar{font-family:'Noto Sans Arabic',sans-serif}
+
+  /* faq */
+  details{background:var(--white); border:1px solid var(--border); border-radius:16px; padding:15px 17px; margin-top:10px}
+  details summary{cursor:pointer; font-weight:700; font-size:15.5px; color:var(--forest); list-style:none; display:flex; justify-content:space-between; gap:12px; align-items:center}
+  details summary::-webkit-details-marker{display:none}
+  details summary:after{content:""; width:9px; height:9px; border-right:2px solid var(--forest); border-bottom:2px solid var(--forest); transform:rotate(45deg); flex:none; transition:transform .2s ease}
+  details[open] summary:after{transform:rotate(-135deg)}
+  details p{margin-top:9px; font-size:15px; color:#454a45}
+
+  footer{border-top:1px solid var(--border); padding:26px 0 40px; margin-top:18px}
+  .foot{display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; font-size:13px; color:var(--soft)}
+
+  @media (prefers-reduced-motion: reduce){
+    .rv,.rv-l{opacity:1; transform:none; transition:none}
+    .pill.live .dot{animation:none}
+    .num-in{animation:none}
+    .bub,.statuscard{opacity:1; transform:none; transition:none}
+    .step{opacity:1}
+    .bar i{transform:scaleX(var(--w,.5)); transition:none}
+    .btn,.plan,.status-btn{transition:none}
+  }
+  @media (min-width:760px){
+    body{font-size:17px}
+    h1{font-size:74px}
+    h2{font-size:44px}
+    .nav-links{display:flex}
+    .hero{padding:66px 0 46px}
+    .hero-in{display:grid; grid-template-columns:1.05fr .95fr; gap:44px; align-items:center}
+    .queue{margin-top:0}
+    .hero-actions{flex-direction:row}
+    .pain{grid-template-columns:1fr 1fr; gap:24px}
+    .steps-wrap{grid-template-columns:1.05fr .95fr; gap:40px; align-items:center}
+    .feature{grid-template-columns:1fr 1fr; gap:40px}
+    .feature.flip .copy{order:2}
+    .plans{grid-template-columns:repeat(3,1fr)}
+    .signup{padding:32px}
+    .two{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+    .qnow b{font-size:70px}
+  }
+  @media (min-width:1100px){ h1{font-size:92px} }
 </style>
 </head>
 <body>
-<main class="container">
-  <section class="hero">
-    <span class="eyebrow">QueueFlow Clinic</span>
-    <h1>No more waiting at the counter.</h1>
-    <p>Patients get a token and a live tracking link on WhatsApp. Pick your plan, pay directly via UPI or bank transfer, and get set up fast.</p>
-  </section>
-
-  <section class="plans" id="plans">
-    <div class="card plan" data-plan="Basic" data-amt="2999">
-      <h3>Basic</h3>
-      <div class="price">₹2,999<small> / month</small></div>
-      <ul><li>Up to 100 patients a day</li><li>Live patient tracker</li><li>WhatsApp links</li></ul>
+<nav class="nav">
+  <div class="wrap nav-in">
+    <div class="brand"><span class="brand-mark">Q</span> QueueFlow</div>
+    <div class="nav-links">
+      <a href="#how">How it works</a>
+      <a href="#pricing">Price</a>
+      <a href="#faq">Questions</a>
     </div>
-    <div class="card plan sel" data-plan="Pro" data-amt="5999">
-      <h3>Pro</h3>
-      <div class="price">₹5,999<small> / month</small></div>
-      <ul><li>Up to 200 patients a day</li><li>Live patient tracker</li><li>WhatsApp links</li></ul>
-    </div>
-    <div class="card plan" data-plan="Ultra" data-amt="7999">
-      <h3>Ultra</h3>
-      <div class="price">₹7,999<small> / month</small></div>
-      <ul><li>Up to 300 patients a day</li><li>Live patient tracker</li><li>WhatsApp links</li></ul>
-    </div>
-  </section>
-
-  <div class="pay-wrap">
-    <section class="card">
-      <div class="section-head">
-        <h2>Step 1 · Pay via UPI or Bank Transfer</h2>
-        <span class="amt-pill" id="amtBadge">Pro · ₹5,999 / month</span>
-      </div>
-
-      <div class="pay-grid">
-        <div class="qr-box">
-          <img src="assets/upi-qr.jpg" alt="UPI QR code for Kotak Mahindra Bank">
-          <div class="upi-row">
-            <span class="upi-id" id="upiId">99165123561@ybl</span>
-            <button class="btn btn-sm btn-soft" type="button" data-copy="99165123561@ybl">Copy</button>
-          </div>
-          <a class="btn btn-primary" id="upiDeepLink" style="width:100%;margin-top:12px;justify-content:center" href="upi://pay?pa=99165123561@ybl&amp;pn=Syed%20Affan&amp;am=5999&amp;cu=INR&amp;tn=QueueFlow%20Pro">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-            Pay ₹5,999 with UPI app
-          </a>
-        </div>
-
-        <div class="bank-list">
-          <div class="bank-row">
-            <div><span class="bank-label">Account holder name</span><span class="bank-val">Syed Affan</span></div>
-            <button class="btn btn-sm" type="button" data-copy="Syed Affan">Copy</button>
-          </div>
-          <div class="bank-row">
-            <div><span class="bank-label">Bank name</span><span class="bank-val">Kotak Mahindra Bank</span></div>
-          </div>
-          <div class="bank-row">
-            <div><span class="bank-label">Account number</span><span class="bank-val">0448429814</span></div>
-            <button class="btn btn-sm" type="button" data-copy="0448429814">Copy</button>
-          </div>
-          <div class="bank-row">
-            <div><span class="bank-label">IFSC code</span><span class="bank-val">KKBK0008249</span></div>
-            <button class="btn btn-sm" type="button" data-copy="KKBK0008249">Copy</button>
-          </div>
-          <div class="bank-row">
-            <div><span class="bank-label">Account type</span><span class="bank-val">Savings</span></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <form class="card" id="buy" style="display:grid;gap:12px">
-      <div class="section-head" style="margin-bottom:0">
-        <h2>Step 2 · Send your details after paying</h2>
-      </div>
-      <div class="fields-2">
-        <div class="field"><label for="clinicName">Hospital / clinic name</label><input class="input" id="clinicName" required maxlength="80" placeholder="Sunrise Clinic"></div>
-        <div class="field"><label for="doctorName">First doctor name</label><input class="input" id="doctorName" required maxlength="60" placeholder="Dr. Khan"></div>
-      </div>
-      <div class="fields-2">
-        <div class="field"><label for="ownerEmail">Clinic login email</label><input class="input" id="ownerEmail" type="email" required placeholder="clinic@example.com"></div>
-        <div class="field"><label for="ownerPhone">WhatsApp number</label><input class="input" id="ownerPhone" type="tel" required maxlength="15" placeholder="9876543210"></div>
-      </div>
-      <div class="field">
-        <label for="utr">UPI UTR / Bank reference number</label>
-        <input class="input" id="utr" required minlength="6" maxlength="32" placeholder="12-digit UTR number from your payment app">
-      </div>
-      <button class="btn btn-primary" id="submitBtn" type="submit" style="justify-content:center">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-        I have paid · Send details on WhatsApp
-      </button>
-      <div class="msg" id="msg" role="status">Once we confirm your payment, we activate your clinic and send your Reception, Settings, and Manual links right away.</div>
-    </form>
+    <a class="nav-cta" href="#start">Start</a>
   </div>
+</nav>
+
+<main>
+  <section class="hero">
+    <div class="wrap hero-in">
+      <div>
+        <span class="eyebrow">Live queue for clinics</span>
+        <h1>Your patients deserve better than waiting rooms</h1>
+        <p class="lede">Reception gives a token. The patient gets a link on WhatsApp. They come back when it is almost their turn. Nothing to install.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#start">Start with your clinic</a>
+          <a class="btn btn-ghost" href="#how">See how it works</a>
+        </div>
+      </div>
+
+      <div class="queue rv" id="queueCard" aria-label="What a patient sees on their phone">
+        <div class="queue-top">
+          <div class="qnow"><small>Now serving</small><b id="nowNum">Q024</b></div>
+          <span class="pill live"><span class="dot"></span><span id="docPill">Doctor is seeing patients</span></span>
+        </div>
+        <div class="queue-grid">
+          <div class="mini"><b>Q028</b><span>Your token</span></div>
+          <div class="mini" id="aheadBox"><b id="aheadNum">3</b><span id="aheadLabel">People ahead</span></div>
+          <div class="mini"><b id="etaNum">25 min</b><span>About your turn</span></div>
+          <div class="mini"><b>Morning</b><span>Today's sitting</span></div>
+        </div>
+        <p class="turnline"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="turnLine">Wait at home. Come when your turn is close.</span></p>
+        <p class="note">This is what the patient sees. Numbers and status only, never names.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="wrap">
+      <div class="sec-head rv">
+        <span class="eyebrow">The problem</span>
+        <h2>The waiting room is the problem</h2>
+      </div>
+      <div class="pain stagger">
+        <div class="pain-item rv"><p>“How long more, doctor?”</p><span>Every patient asks. Nobody at the desk knows.</span></div>
+        <div class="pain-item rv"><p>The desk cannot finish one job.</p><span>Adding a patient, answering the phone, checking who is next. All at once.</span></div>
+        <div class="pain-item rv"><p>Nobody knows where the doctor is.</p><span>On a break, in the ward, or gone for the day. The queue keeps growing.</span></div>
+        <div class="pain-item rv"><p>People wait in your corridor.</p><span>They could be at home. Instead they sit and ask again.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap steps-wrap">
+      <div>
+        <div class="sec-head rv">
+          <span class="eyebrow">Three steps</span>
+          <h2>About one minute at the desk</h2>
+        </div>
+        <div class="steps" id="stepsList">
+          <div class="step" data-i="0">
+            <span class="n">1</span>
+            <h3>Add the patient</h3>
+            <p>Name, number, language. One tap and the token is ready.</p>
+          </div>
+          <div class="step" data-i="1">
+            <span class="n">2</span>
+            <h3>Send the WhatsApp link</h3>
+            <p>Your phone opens with the message ready. You tap send.</p>
+          </div>
+          <div class="step" data-i="2">
+            <span class="n">3</span>
+            <h3>They wait at home</h3>
+            <p>The page shows the current token and how many people are ahead.</p>
+          </div>
+        </div>
+        <p class="note">A token is just the queue number for that sitting.</p>
+      </div>
+
+      <div class="rv" style="--d:120ms">
+        <div class="phone" aria-label="A phone showing the WhatsApp message and live status">
+          <div class="phone-in">
+            <div class="phone-bar">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.9-.9L3 21l1.9-5a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.4 8.4 0 0 1 8.5 8.5z"/></svg>
+              Sunrise Clinic
+            </div>
+            <div class="phone-body">
+              <div class="bub" id="bub1">Your token is <b>Q028</b>. <b>3</b> people are ahead of you.</div>
+              <div class="statuscard" id="bub2">Now serving<b id="phoneNow">Q025</b>About 25 min left for you</div>
+              <div class="bub" id="bub3">Watch this page. It updates as the queue moves.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="feature">
+        <div class="copy rv-l">
+          <span class="eyebrow">Doctor status</span>
+          <h2>Tell patients where the doctor is</h2>
+          <p class="small" style="font-size:16px;color:#454a45;margin-top:10px">On a break, in the ward, or done for the day. Patients see it on the same page, so the desk stops getting asked.</p>
+        </div>
+        <div class="demo rv">
+          <div class="status-btns" role="group" aria-label="Doctor status demo">
+            <button class="status-btn" type="button" data-status="seeing" aria-pressed="true">Seeing patients</button>
+            <button class="status-btn" type="button" data-status="break" aria-pressed="false">On a break</button>
+            <button class="status-btn" type="button" data-status="ward" aria-pressed="false">In the ward</button>
+            <button class="status-btn" type="button" data-status="done" aria-pressed="false">Done for today</button>
+          </div>
+          <div class="viewer" id="viewer">
+            <div class="swap">
+              <div class="state"><span class="dot"></span><span id="viewerState">Seeing patients</span></div>
+              <p class="msg" id="viewerMsg">The queue keeps moving. The desk calls the next token.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="feature flip" style="margin-top:38px">
+        <div class="copy rv-l">
+          <span class="eyebrow">Two doctors</span>
+          <h2>One desk, two rooms</h2>
+          <p class="small" style="font-size:16px;color:#454a45;margin-top:10px">Morning and evening sittings keep their own queue. Each doctor has their own numbers, so tokens never mix.</p>
+        </div>
+        <div class="demo rv">
+          <div class="queue-grid" style="margin-top:0">
+            <div class="mini"><b>Dr. Suresh</b><span>General medicine · Q024 now</span></div>
+            <div class="mini"><b>Dr. Ahmed</b><span>Bones and joints · Q011 now</span></div>
+            <div class="mini"><b>10 – 2</b><span>Morning sitting</span></div>
+            <div class="mini"><b>6 – 9</b><span>Evening sitting</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="feature" style="margin-top:38px">
+        <div class="copy rv-l">
+          <span class="eyebrow">Language and privacy</span>
+          <h2>Their language. No names.</h2>
+          <p class="small" style="font-size:16px;color:#454a45;margin-top:10px">The patient page speaks six languages. It shows token numbers and the doctor's status, never a name or a phone number.</p>
+          <div class="langs">
+            <span class="lang">English</span>
+            <span class="lang hi">हिन्दी</span>
+            <span class="lang ur">اردو</span>
+            <span class="lang hi">मराठी</span>
+            <span class="lang kn">ಕನ್ನಡ</span>
+            <span class="lang ar">العربية</span>
+          </div>
+        </div>
+        <div class="demo rv">
+          <div style="display:flex;align-items:center;gap:8px;font-weight:700;color:var(--forest);font-size:14px">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+            Behind the clinic login
+          </div>
+          <p class="msg" style="margin-top:8px;font-size:15px;color:#454a45">Patient names and phone numbers stay inside your clinic. The public page only ever carries the token number and the doctor's status.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="pricing">
+    <div class="wrap">
+      <div class="sec-head rv">
+        <span class="eyebrow">Price</span>
+        <h2>Pick a plan</h2>
+        <p class="small" style="font-size:16px">One price for the whole front desk. Pay monthly, or pay for a year and get two months free.</p>
+        <div class="billtoggle" role="group" aria-label="Billing period">
+          <button type="button" data-bill="monthly" aria-pressed="true">Monthly</button>
+          <button type="button" data-bill="yearly" aria-pressed="false">Yearly <span class="free">2 months free</span></button>
+        </div>
+      </div>
+      <div class="plans stagger" id="planCards">
+        <button class="plan rv" type="button" data-plan="Basic" data-amt="3999" aria-pressed="false" style="--w:.2">
+          <span class="tier">Basic</span>
+          <div class="price" data-price>₹3,999 <small>/ month</small></div>
+          <div class="who">One doctor, one front desk.</div>
+          <ul>
+            <li>50 patients a day</li>
+            <li>One doctor, morning and evening</li>
+            <li>Live queue page and patient link</li>
+          </ul>
+          <div class="bar"><i></i></div>
+          <div class="barlabel"><span>Patients a day</span><span>50</span></div>
+        </button>
+        <button class="plan rv" type="button" data-plan="Pro" data-amt="5999" aria-pressed="true" style="--w:.6">
+          <span class="rec">Most chosen</span>
+          <span class="tier">Pro</span>
+          <div class="price" data-price>₹5,999 <small>/ month</small></div>
+          <div class="who">Two doctors, one front desk.</div>
+          <ul>
+            <li>150 patients a day</li>
+            <li>Up to two doctors, separate numbers</li>
+            <li>Daily report for the doctor</li>
+          </ul>
+          <div class="bar"><i></i></div>
+          <div class="barlabel"><span>Patients a day</span><span>150</span></div>
+        </button>
+        <button class="plan rv" type="button" data-plan="Ultra" data-amt="14999" aria-pressed="false" style="--w:1">
+          <span class="tier">Ultra</span>
+          <div class="price" data-price>₹14,999 <small>/ month</small></div>
+          <div class="who">A busy hospital that wants bookings from WhatsApp.</div>
+          <ul>
+            <li>300 patients a day</li>
+            <li>Up to four doctors</li>
+            <li>Patients book from the WhatsApp chat <span style="display:inline-block;background:var(--sand);color:var(--forest);border-radius:999px;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 8px;vertical-align:middle">Coming</span></li>
+          </ul>
+          <div class="bar"><i></i></div>
+          <div class="barlabel"><span>Patients a day</span><span>300</span></div>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section id="start">
+    <div class="wrap">
+      <div class="sec-head rv">
+        <span class="eyebrow">Start</span>
+        <h2>Pay, and we send your link</h2>
+        <p class="small" style="font-size:16px">Send your details first. They reach us before you pay, so nothing is lost.</p>
+      </div>
+
+      <form class="signup rv" id="signupForm" novalidate>
+        <div class="stepsbar" aria-hidden="true"><i class="on" id="barA"></i><i id="barB"></i></div>
+
+        <div class="stage" id="stage1">
+          <span class="eyebrow">Step 1 · Your details</span>
+          <div class="two" style="margin-top:12px">
+            <div class="field">
+              <label for="clinicName">Clinic or hospital name</label>
+              <input class="input" id="clinicName" required maxlength="80" placeholder="Sunrise Clinic">
+            </div>
+            <div class="field">
+              <label for="ownerName">Your name</label>
+              <input class="input" id="ownerName" required maxlength="60" placeholder="Dr. Suresh Rao">
+            </div>
+          </div>
+          <div class="two">
+            <div class="field">
+              <label for="ownerPhone">Mobile number</label>
+              <input class="input" id="ownerPhone" type="tel" inputmode="numeric" required maxlength="10" placeholder="9876543210">
+            </div>
+            <div class="field">
+              <label for="ownerEmail">Email for the clinic login</label>
+              <input class="input" id="ownerEmail" type="email" required placeholder="clinic@example.com">
+            </div>
+          </div>
+          <button class="btn btn-primary" id="submitBtn" type="submit" style="width:100%">Send my details</button>
+          <p class="note" id="saveNote">Your details reach us the moment you send them, before you pay.</p>
+        </div>
+
+        <div class="stage pre" id="stage2" hidden>
+          <span class="eyebrow">Step 2 · Pay</span>
+          <p style="font-size:15px;color:var(--forest);font-weight:700;margin-top:6px" id="amtLine">Pro · ₹5,999 / month</p>
+          <div class="qr">
+            <img src="assets/upi-qr.jpg" alt="UPI QR code for the clinic payment" loading="lazy" width="150" height="150">
+            <div class="bank">
+              <div>UPI ID <span class="upi-id">99165123561@ybl</span></div>
+              <div><b>Syed Affan</b> · Kotak Mahindra Bank</div>
+              <div>Account 0448429814 · IFSC KKBK0008249</div>
+              <div>Savings account · UPI or bank transfer</div>
+              <a class="btn btn-ghost" id="upiDeepLink" style="margin-top:10px;min-height:48px" href="upi://pay?pa=99165123561%40ybl&amp;pn=Syed%20Affan&amp;am=5999&amp;cu=INR&amp;tn=QueueFlow%20Pro">Pay ₹5,999 with a UPI app</a>
+            </div>
+          </div>
+          <div class="field" style="margin-top:16px">
+            <label for="reference">Payment reference (UPI UTR or bank reference)</label>
+            <input class="input" id="reference" minlength="6" maxlength="32" placeholder="12-digit UTR from your payment app">
+          </div>
+          <button class="btn btn-primary" id="paidBtn" type="button" style="width:100%">I have paid</button>
+          <p class="note">We check the payment by hand, usually the same day, and your clinic link comes on WhatsApp. Payment is never marked automatically.</p>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="wrap">
+      <div class="sec-head rv">
+        <span class="eyebrow">Questions</span>
+        <h2>What the front desk asks</h2>
+      </div>
+      <div class="stagger">
+        <details class="rv"><summary>Do patients install an app?</summary><p>No. They open a link on WhatsApp and keep it. It works on any phone.</p></details>
+        <details class="rv"><summary>Do patient names show anywhere public?</summary><p>No. The public page shows token numbers and the doctor's status. Names and numbers stay behind the clinic login.</p></details>
+        <details class="rv"><summary>What if the doctor takes a break?</summary><p>Reception sets the break and the time back. Every patient page then says "on a break, back at 3:20", so the queue does not look stuck.</p></details>
+        <details class="rv"><summary>Can two doctors run at the same time?</summary><p>Yes. Each doctor has their own numbers, and morning and evening sittings are separate queues.</p></details>
+        <details class="rv"><summary>What is an OPD sitting?</summary><p>OPD is the doctor's out-patient hours, when patients come to be seen. Each sitting has its own queue.</p></details>
+        <details class="rv"><summary>How do I pay and get my clinic link?</summary><p>Pick a plan, send your details, then pay to the UPI ID or bank account. Tap "I have paid" with the reference. We check it by hand and send your reception and patient links on WhatsApp.</p></details>
+      </div>
+    </div>
+  </section>
 </main>
 
-<script>
+<footer>
+  <div class="wrap foot">
+    <div>QueueFlow Clinic · Live queue for clinics</div>
+    <div>Payments checked by hand · WhatsApp support</div>
+  </div>
+</footer>
+<script type="module">
+import { Store } from './js/store.js';
+
+const $ = id => document.getElementById(id);
 const UPI_ID = '99165123561@ybl';
 const PAYEE_NAME = 'Syed Affan';
-const WA_NUMBER = '919916512356';
-let plan = 'Pro', amount = 5999;
-const $ = id => document.getElementById(id);
+const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let plan = 'Pro';
+let amount = 5999;      // monthly price of the chosen plan
+let billing = 'monthly'; // 'monthly' or 'yearly'
+const inr = n => '₹' + Number(n).toLocaleString('en-IN');
+const priceNow = () => (billing === 'yearly' ? amount * 10 : amount);
+const periodWord = () => (billing === 'yearly' ? 'year' : 'month');
 
-function updatePaymentUI() {
-  const label = '₹' + amount.toLocaleString('en-IN');
-  $('amtBadge').textContent = `${plan} · ${label} / month`;
-  const deep = `upi://pay?pa=${encodeURIComponent(UPI_ID)}&pn=${encodeURIComponent(PAYEE_NAME)}&am=${amount}&cu=INR&tn=${encodeURIComponent('QueueFlow ' + plan)}`;
-  const btn = $('upiDeepLink');
-  btn.href = deep;
-  btn.lastChild.textContent = ` Pay ${label} with UPI app`;
+function renderPlanPrices() {
+  document.querySelectorAll('.plan').forEach(card => {
+    const monthly = Number(card.dataset.amt) || 0;
+    const shown = billing === 'yearly' ? monthly * 10 : monthly;
+    const box = card.querySelector('[data-price]');
+    if (box) box.innerHTML = inr(shown) + ' <small>/ ' + periodWord() + '</small>';
+  });
 }
 
+/* plans */
+function updatePaymentUI() {
+  const label = inr(priceNow());
+  const freeNote = billing === 'yearly' ? ' · two months free' : '';
+  $('amtLine').textContent = plan + ' · ' + label + ' / ' + periodWord() + freeNote;
+  const deep = 'upi://pay?pa=' + encodeURIComponent(UPI_ID) + '&pn=' + encodeURIComponent(PAYEE_NAME) + '&am=' + priceNow() + '&cu=INR&tn=' + encodeURIComponent('QueueFlow ' + plan + ' ' + billing);
+  const btn = $('upiDeepLink');
+  btn.href = deep;
+  btn.textContent = 'Pay ' + label + ' with a UPI app';
+}
+
+document.querySelectorAll('[data-bill]').forEach(btn => btn.addEventListener('click', () => {
+  billing = btn.dataset.bill;
+  document.querySelectorAll('[data-bill]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.bill === billing)));
+  renderPlanPrices();
+  updatePaymentUI();
+}));
 document.querySelectorAll('.plan').forEach(el => el.addEventListener('click', () => {
-  document.querySelectorAll('.plan').forEach(p => p.classList.remove('sel'));
-  el.classList.add('sel');
+  document.querySelectorAll('.plan').forEach(p => p.setAttribute('aria-pressed', 'false'));
+  el.setAttribute('aria-pressed', 'true');
   plan = el.dataset.plan;
   amount = Number(el.dataset.amt);
   updatePaymentUI();
 }));
 
-document.addEventListener('click', async e => {
-  const btn = e.target.closest('[data-copy]');
-  if (!btn) return;
-  try {
-    await navigator.clipboard.writeText(btn.dataset.copy);
-    const old = btn.textContent;
-    btn.textContent = 'Copied';
-    setTimeout(() => { btn.textContent = old; }, 1400);
-  } catch (_) {}
+/* one observer for every reveal; stagger the children of .stagger */
+document.querySelectorAll('.stagger').forEach(box => {
+  box.querySelectorAll('.rv').forEach((el, i) => el.style.setProperty('--d', (i * 70) + 'ms'));
 });
+const io = new IntersectionObserver(entries => {
+  entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+}, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
+document.querySelectorAll('.rv, .rv-l').forEach(el => io.observe(el));
 
-$('buy').addEventListener('submit', e => {
-  e.preventDefault();
-  const clinic = $('clinicName').value.trim();
-  const doctor = $('doctorName').value.trim();
-  const email = $('ownerEmail').value.trim();
-  const phone = $('ownerPhone').value.trim();
-  const utr = $('utr').value.trim();
-  const amtText = '₹' + amount.toLocaleString('en-IN');
+/* plan bars grow when the cards arrive */
+new IntersectionObserver((entries, obs) => {
+  entries.forEach(e => { if (e.isIntersecting) { $('planCards').classList.add('in'); obs.disconnect(); } });
+}, { threshold: 0.2 }).observe($('planCards'));
 
-  const text = [
-    'Hi, I paid for QueueFlow Clinic.',
-    `Plan: ${plan} (${amtText}/month)`,
-    `Clinic: ${clinic}`,
-    `Doctor: ${doctor}`,
-    `Login Email: ${email}`,
-    `WhatsApp: ${phone}`,
-    `UTR / Ref: ${utr}`,
-    'Please activate my account and share the setup links.'
-  ].join('\n');
+/* hero queue: numbers count up, then the patient's turn arrives */
+const hero = { now: 24, your: 28, hold: 0, timer: null };
+const bump = el => { el.classList.remove('num-in'); void el.offsetWidth; el.classList.add('num-in'); };
+function paintQueue() {
+  const ahead = Math.max(0, hero.your - hero.now);
+  const turn = ahead === 0;
+  $('nowNum').textContent = 'Q' + String(hero.now).padStart(3, '0');
+  $('aheadNum').textContent = String(ahead);
+  $('etaNum').textContent = turn ? 'Now' : (ahead * 8) + ' min';
+  $('phoneNow').textContent = 'Q' + String(Math.min(hero.now + 1, hero.your)).padStart(3, '0');
+  $('aheadBox').classList.toggle('turn', turn);
+  $('aheadLabel').textContent = turn ? 'Your turn now' : 'People ahead';
+  $('turnLine').textContent = turn ? 'It is your turn. Please go in.' : 'Wait at home. Come when your turn is close.';
+  $('docPill').textContent = turn ? 'Doctor is ready for you' : 'Doctor is seeing patients';
+}
+function tick() {
+  if (hero.now < hero.your) { hero.now++; bump($('nowNum')); bump($('aheadNum')); }
+  else if (++hero.hold > 2) { hero.now = 24; hero.hold = 0; bump($('nowNum')); }
+  paintQueue();
+}
+paintQueue();
+if (!reduce) {
+  new IntersectionObserver(entries => entries.forEach(e => {
+    if (e.isIntersecting) { if (!hero.timer) hero.timer = setInterval(tick, 2300); }
+    else if (hero.timer) { clearInterval(hero.timer); hero.timer = null; }
+  }), { threshold: 0.2 }).observe($('queueCard'));
+}
 
-  const waUrl = `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(text)}`;
-  window.open(waUrl, '_blank', 'noopener');
-
-  const safeText = text.replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
-  $('buy').innerHTML = `
-    <div class="done-box">
-      <span class="pill ok"><span class="dot"></span>Payment details ready</span>
-      <h2 style="margin:0">You're locked in — smooth moves.</h2>
-      <p style="margin:0;color:var(--ink-soft)">WhatsApp opened with your payment details. Tap Send there, and we'll activate your clinic and reply with your links.</p>
-      <pre>${safeText}</pre>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
-        <a class="btn btn-primary" href="${waUrl}" target="_blank" rel="noopener">Open WhatsApp again</a>
-        <button class="btn" type="button" id="copySummary">Copy message</button>
-      </div>
-    </div>`;
-  $('copySummary').addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      $('copySummary').textContent = 'Copied';
-      setTimeout(() => { $('copySummary').textContent = 'Copy message'; }, 1400);
-    } catch (_) {}
+/* the three steps light up in order, with the phone bubbles */
+const stepEls = [...document.querySelectorAll('.step')];
+const bubs = [$('bub1'), $('bub2'), $('bub3')];
+let stepsRan = false;
+new IntersectionObserver((entries, obs) => {
+  entries.forEach(e => {
+    if (!e.isIntersecting || stepsRan) return;
+    stepsRan = true;
+    obs.disconnect();
+    stepEls.forEach((s, i) => setTimeout(() => {
+      s.classList.add('on');
+      if (bubs[i]) bubs[i].classList.add('on');
+    }, reduce ? 0 : i * 420));
   });
+}, { threshold: 0.3 }).observe($('stepsList'));
+
+/* doctor status, animated swap */
+const STATUS = {
+  seeing: ['Seeing patients', 'The queue keeps moving. The desk calls the next token.'],
+  break: ['On a break', 'Patients see "on a break, back at 3:20". Nobody stands at the counter asking why it stopped.'],
+  ward: ['In the ward', 'Patients see "in the ward". The desk can tell them when the sitting starts again.'],
+  done: ['Done for today', 'Patients see "done for today". They are told to come for the next sitting instead of waiting.']
+};
+function setStatus(key) {
+  document.querySelectorAll('.status-btn').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.status === key)));
+  const viewer = $('viewer');
+  const pair = STATUS[key] || STATUS.seeing;
+  viewer.classList.add('swapping');
+  setTimeout(() => {
+    $('viewerState').textContent = pair[0];
+    $('viewerMsg').textContent = pair[1];
+    viewer.classList.remove('swapping');
+  }, reduce ? 0 : 200);
+}
+document.querySelectorAll('.status-btn').forEach(b => b.addEventListener('click', () => setStatus(b.dataset.status)));
+setStatus('seeing');
+
+/* signup: details first, then pay */
+let requestId = null;
+let savedDetails = null;
+const goToStage2 = () => {
+  const s1 = $('stage1'), s2 = $('stage2');
+  s1.classList.add('out');
+  setTimeout(() => {
+    s1.hidden = true;
+    s1.classList.remove('out');
+    s2.hidden = false;
+    $('barB').classList.add('on');
+    requestAnimationFrame(() => s2.classList.remove('pre'));
+    s2.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+  }, reduce ? 0 : 300);
+};
+
+$('signupForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const clinicName = $('clinicName').value.trim();
+  const ownerName = $('ownerName').value.trim();
+  const phone = $('ownerPhone').value.replace(/\D/g, '');
+  const email = $('ownerEmail').value.trim().toLowerCase();
+
+  if (!clinicName || !ownerName || !email) { alert('Please fill your clinic name, your name and email.'); return; }
+  if (!/^[6-9]\d{9}$/.test(phone)) { alert('Enter a 10-digit Indian mobile number.'); return; }
+
+  const btn = $('submitBtn');
+  btn.disabled = true;
+  btn.textContent = 'Sending…';
+  try {
+    requestId = await Store.submitPaymentRequest({ clinicName, ownerName, phone, email, plan, amount: priceNow(), billing, reference: '' });
+  } catch (_) {
+    btn.disabled = false;
+    btn.textContent = 'Send my details';
+    alert('Could not send your details just now. Please message us on WhatsApp at 9916512356.');
+    return;
+  }
+  savedDetails = { clinicName, ownerName, phone, email, plan, amount: priceNow(), billing };
+  btn.textContent = 'Details sent';
+  goToStage2();
 });
 
+$('paidBtn').addEventListener('click', async () => {
+  if (!requestId) { alert('Send your details first.'); return; }
+  const reference = $('reference').value.trim();
+  if (reference.length < 6) { alert('Enter the UPI UTR or bank reference number from your payment.'); return; }
+  const btn = $('paidBtn');
+  btn.disabled = true;
+  btn.textContent = 'Sending…';
+  try {
+    await Store.markRequestPaid(requestId, reference);
+  } catch (_) {
+    btn.disabled = false;
+    btn.textContent = 'I have paid';
+    alert('Could not send that just now. Please message us on WhatsApp at 9916512356 with your reference.');
+    return;
+  }
+  const amtText = inr(savedDetails.amount);
+  const periodText = savedDetails.billing === 'yearly' ? 'a year' : 'a month';
+  $('signupForm').innerHTML =
+    '<div class="done">' +
+      '<div class="check"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg></div>' +
+      '<span class="eyebrow">Payment details received</span>' +
+      '<h2 style="font-size:27px;margin:10px 0 8px">Thank you, ' + savedDetails.clinicName.replace(/[<>&]/g, '') + '.</h2>' +
+      '<p style="color:#454a45">We have your ' + savedDetails.plan + ' request for ' + amtText + ' ' + periodText + ' and your payment reference. We check the payment by hand, then send your clinic link on WhatsApp to ' + savedDetails.phone + '.</p>' +
+      '<p class="note">Nothing else to do right now. If it is urgent, message us on WhatsApp at 9916512356 with the same reference.</p>' +
+    '</div>';
+});
+
+renderPlanPrices();
 updatePaymentUI();
 </script>
 </body>

@@ -42,7 +42,7 @@
 </head>
 <body>
 
-<div id="loginView" class="login-wrap">
+<div id="loginView" class="login-wrap" hidden>
   <div class="card login-card stack">
     <div class="brand">
       <div class="brand-mark">Q</div>
@@ -120,9 +120,9 @@
             <div class="field">
               <label for="ncPlan">Plan</label>
               <select id="ncPlan" class="select">
-                <option value="Basic">Basic (0–100 patients/day)</option>
-                <option value="Pro">Pro (0–200 patients/day)</option>
-                <option value="Ultra">Ultra (0–300 patients/day)</option>
+                <option value="Basic">Basic</option>
+                <option value="Pro">Pro</option>
+                <option value="Ultra">Ultra</option>
               </select>
             </div>
             <div class="field">
@@ -163,6 +163,24 @@
         </div>
       </section>
 
+      <!-- Renewals: the 3-day warning list with a one-tap WhatsApp reminder -->
+      <section class="card" id="renewalsCard">
+        <div class="row-between">
+          <span class="eyebrow">Renewals · Due In 3 Days Or Overdue</span>
+          <span class="pill" id="renewalsCount">0</span>
+        </div>
+        <div id="renewalsList" class="stack" style="margin-top:12px;"></div>
+      </section>
+
+      <!-- Paid signups from the pricing page, waiting for a one-tap confirmation -->
+      <section class="card" id="requestsCard">
+        <div class="row-between">
+          <span class="eyebrow">Paid Requests · Awaiting Confirmation</span>
+          <span class="pill" id="requestsCount">0</span>
+        </div>
+        <div id="requestsList" class="stack" style="margin-top:12px;"></div>
+      </section>
+
       <!-- Right: Manage All Clinic Subscriptions -->
       <section class="card">
         <div class="row-between">
@@ -178,8 +196,8 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script type="module">
-import { COUNTRY_CODES, PLAN_LIMITS } from './config.js';
-import { Store, todayKey } from './js/store.js';
+import { COUNTRY_CODES, PLAN_LIMITS, PLAN_PRICES, GRACE_DAYS, YEARLY_MONTHS, planAmount, monthsForBilling, billingLabel, addMonths, graceEndsMs, todayIso } from './config.js';
+import { Store, todayKey, generatePassword } from './js/store.js';
 
 const $ = id => document.getElementById(id);
 let toastTimer;
@@ -213,7 +231,9 @@ function esc(s) {
 function buildHandoverText(c) {
   const base = new URL('.', window.location.href).toString().replace(/\/$/, '');
   const cap = PLAN_LIMITS[c.plan] || 100;
-  return `Welcome to QueueFlow Clinic — ${c.name}!\n\nPlan: ${c.plan} (up to ${cap} patients/day)\nRenewal Date: ${c.renewsAt || 'Active'}\nLogin Email: ${c.ownerEmail}\n\n1. Reception Desk: ${base}/index.html\n2. Clinic Settings: ${base}/admin.html\n3. Quick User Manual: ${base}/manual.html`;
+  const billing = c.billing === 'yearly' ? 'yearly' : 'monthly';
+  const money = '\u20b9' + planAmount(c.plan, billing).toLocaleString('en-IN') + ' / ' + billingLabel(billing);
+  return `Welcome to QueueFlow Clinic \u2014 ${c.name}!\n\nPlan: ${c.plan} (up to ${cap} patients/day)\nBilling: ${billing === 'yearly' ? 'Yearly' : 'Monthly'} \u00b7 ${money}\nRenewal Date: ${c.renewsAt || 'Active'}\nLogin Email: ${c.ownerEmail}\n\n1. Reception Desk: ${base}/index.html\n2. Clinic Settings: ${base}/admin.html\n3. Quick User Manual: ${base}/manual.html`;
 }
 
 function daysLeft(dateStr) {
@@ -247,19 +267,20 @@ function renderClinics() {
         <div class="row-between">
           <div>
             <div class="clinic-title">${esc(c.name)}</div>
-            <div class="clinic-sub">ID: ${esc(c.id)} · Login: ${esc(c.ownerEmail)} · ${(c.doctors || []).length} doctor(s)</div>
+            <div class="clinic-sub">ID: ${esc(c.id)} · Login: ${esc(c.ownerEmail)} · ${(c.doctors || []).length} doctor(s) · ${c.billing === 'yearly' ? 'Yearly billing' : 'Monthly billing'}</div>
           </div>
           <span class="pill ${active ? renewClass : 'danger'}"><span class="dot"></span>${active ? esc(renewBadge) : 'Paused'}</span>
         </div>
         <div class="row-between">
           <div class="row">
             <select class="mini-input" data-plan="${esc(c.id)}" aria-label="Change plan">
-              <option value="Basic" ${c.plan === 'Basic' || c.plan === 'Solo' ? 'selected' : ''}>Basic (100/day)</option>
-              <option value="Pro" ${c.plan === 'Pro' ? 'selected' : ''}>Pro (200/day)</option>
-              <option value="Ultra" ${c.plan === 'Ultra' || c.plan === 'Hospital' ? 'selected' : ''}>Ultra (300/day)</option>
+              <option value="Basic" ${c.plan === 'Basic' || c.plan === 'Solo' ? 'selected' : ''}>Basic (${PLAN_LIMITS.Basic}/day)</option>
+              <option value="Pro" ${c.plan === 'Pro' ? 'selected' : ''}>Pro (${PLAN_LIMITS.Pro}/day)</option>
+              <option value="Ultra" ${c.plan === 'Ultra' || c.plan === 'Hospital' ? 'selected' : ''}>Ultra (${PLAN_LIMITS.Ultra}/day + chat booking)</option>
             </select>
             <input type="date" class="mini-input" data-renew="${esc(c.id)}" value="${esc(c.renewsAt || '')}" aria-label="Renewal date">
-            <button type="button" class="btn btn-sm btn-soft" data-plus30="${esc(c.id)}">+30d</button>
+            <input class="mini-input" data-ref="${esc(c.id)}" placeholder="UPI ref" aria-label="Payment reference" style="width:110px">
+            <button type="button" class="btn btn-sm btn-soft" data-renew1m="${esc(c.id)}">Renew +1 month</button>
           </div>
           <div class="row">
             <button type="button" class="btn btn-sm" data-share="${esc(c.id)}">Copy Links</button>
@@ -276,9 +297,206 @@ function renderClinics() {
 async function refresh() {
   clinics = await Store.listClinics();
   renderClinics();
+  renderRenewals();
+  await refreshRequests();
 }
 
+/* ---------- Paid requests from the pricing page ---------- */
+let requests = [];
+
+function slugify(name) {
+  return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32);
+}
+
+/* ---------- Renewals: warning list, reminders, monthly extension ---------- */
+function reminderText(c) {
+  const billing = c.billing === 'yearly' ? 'yearly' : 'monthly';
+  const amount = planAmount(c.plan, billing);
+  return [
+    'Hello ' + c.name + ', this is a renewal reminder from QueueFlow Clinic.',
+    '',
+    'Plan: ' + (c.plan || 'Basic') + ' \u00b7 \u20b9' + amount.toLocaleString('en-IN') + ' per ' + billingLabel(billing) + (billing === 'yearly' ? ' (two months free)' : ''),
+    'Renewal date: ' + (c.renewsAt || 'not set'),
+    '',
+    'Pay by UPI to 99165123561@ybl (Syed Affan, Kotak Mahindra Bank) or scan the QR code on our payment page.',
+    'Send us the UTR here after paying and we will extend the plan.',
+    '',
+    'If the payment does not reach us within ' + GRACE_DAYS + ' days after the renewal date, the reception desk pauses itself and the patient queue link stops showing the queue.'
+  ].join('\n');
+}
+
+function renderRenewals() {
+  const rows = [];
+  clinics.forEach(c => {
+    const left = daysLeft(c.renewsAt);
+    if (left === null) return;
+    if (left < 0 || left <= GRACE_DAYS) rows.push({ c, left });
+  });
+  rows.sort((a, b) => a.left - b.left);
+  $('renewalsCount').textContent = String(rows.length);
+  if (!rows.length) {
+    $('renewalsList').innerHTML = '<div style="color:var(--ink-muted);font-size:14px;">No clinic is inside its renewal window.</div>';
+    return;
+  }
+  $('renewalsList').innerHTML = rows.map(({ c, left }) => {
+    const phone = String(c.phone || '').replace(/\D/g, '');
+    const wa = phone ? 'https://wa.me/' + phone + '?text=' + encodeURIComponent(reminderText(c)) : '';
+    const paused = c.status === 'suspended';
+    const state = left < 0
+      ? 'Overdue by ' + Math.abs(left) + ' day' + (Math.abs(left) === 1 ? '' : 's')
+      : 'Renews in ' + left + ' day' + (left === 1 ? '' : 's');
+    const ends = graceEndsMs(c.renewsAt);
+    const line = paused
+      ? 'Paused by hand'
+      : (ends > Date.now() ? 'Pauses itself after ' + new Date(ends).toISOString().slice(0, 10) : 'Grace over \u00b7 already paused');
+    return `
+      <div class="clinic-item">
+        <div class="row-between">
+          <div>
+            <div class="clinic-title">${esc(c.name)}</div>
+            <div class="clinic-sub">${esc(c.plan || 'Basic')} \u00b7 ${c.billing === 'yearly' ? 'Yearly' : 'Monthly'} \u00b7 renewal ${esc(c.renewsAt)} \u00b7 ${esc(line)}</div>
+          </div>
+          <span class="pill ${left < 0 ? 'danger' : 'warn'}"><span class="dot"></span>${esc(state)}</span>
+        </div>
+        <div class="row" style="margin-top:10px">
+          ${wa ? '<a class="btn btn-sm btn-primary" href="' + wa + '" target="_blank" rel="noopener">Send WhatsApp reminder</a>' : '<span class="pill warn">No phone on record</span>'}
+          <button type="button" class="btn btn-sm" data-copyremind="${esc(c.id)}">Copy reminder</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+async function refreshRequests() {
+  try {
+    requests = (await Store.listPaymentRequests()).filter(r => r.status === 'details_received' || r.status === 'paid');
+  } catch (_) {
+    requests = [];
+  }
+  renderRequests();
+}
+
+function renderRequests() {
+  $('requestsCount').textContent = String(requests.length);
+  if (!requests.length) {
+    $('requestsList').innerHTML = '<div style="color:var(--ink-muted);font-size:14px;">No paid requests waiting.</div>';
+    return;
+  }
+  $('requestsList').innerHTML = requests.map(r => {
+    const paid = r.status === 'paid';
+    return `
+    <div class="clinic-item">
+      <div class="row-between">
+        <div>
+          <div class="clinic-title">${esc(r.clinicName)} ${paid ? '<span class="pill ok" style="margin-left:6px"><span class="dot"></span>Paid · check</span>' : '<span class="pill" style="margin-left:6px">Details only · payment pending</span>'}</div>
+          <div class="clinic-sub">${esc(r.plan)} · ₹${Number(r.amount || 0).toLocaleString('en-IN')}/${r.billing === 'yearly' ? 'year' : 'month'}${r.billing === 'yearly' ? ' (two months free)' : ''} · ${esc(r.ownerName || '')} · ${esc(r.phone)} · ${esc(r.email)}</div>
+          <div class="clinic-sub">Ref: ${esc(r.reference || 'not given')}</div>
+        </div>
+        <div class="row">
+          <button type="button" class="btn btn-sm ${paid ? 'btn-primary' : ''}" data-confirm-request="${esc(r.id)}">${paid ? 'Payment received · Create clinic' : 'Create clinic anyway'}</button>
+          <button type="button" class="btn btn-sm btn-danger" data-dismiss-request="${esc(r.id)}">Not paid</button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function clinicFromRequest(r) {
+  const id = slugify(r.clinicName) || ('clinic-' + Date.now().toString(36));
+  const docName = (r.ownerName || 'Duty Doctor').trim();
+  return {
+    id,
+    name: r.clinicName,
+    logoUrl: '',
+    phone: r.phone || '',
+    countryCode: '91',
+    timezone: 'Asia/Kolkata',
+    opdHours: '10:00 AM - 2:00 PM · 6:00 PM - 9:00 PM',
+    plan: r.plan,
+    billing: r.billing === 'yearly' ? 'yearly' : 'monthly',
+    status: 'active',
+    planStartedAt: todayKey(),
+    renewsAt: addMonths(todayIso(), monthsForBilling(r.billing === 'yearly' ? 'yearly' : 'monthly')),
+    ownerEmail: r.email,
+    staffEmails: [],
+    doctors: [{
+      id: 'dr-' + docName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+      name: docName.startsWith('Dr') ? docName : 'Dr. ' + docName,
+      specialty: 'General Physician',
+      defaultMins: 10,
+      shifts: ['Morning', 'Evening']
+    }]
+  };
+}
+
+$('requestsList').addEventListener('click', async e => {
+  const confirmBtn = e.target.closest('[data-confirm-request]');
+  const dismissBtn = e.target.closest('[data-dismiss-request]');
+  if (!confirmBtn && !dismissBtn) return;
+  const id = (confirmBtn || dismissBtn).dataset.confirmRequest || dismissBtn.dataset.dismissRequest;
+  const req = requests.find(r => r.id === id);
+  if (!req) return;
+
+  if (dismissBtn) {
+    if (!window.confirm(`Mark the request from ${req.clinicName} as not paid?`)) return;
+    try {
+      await Store.cancelPaymentRequest(req.id);
+      toast('Request dismissed');
+      await refreshRequests();
+    } catch (err) {
+      toast(err.message || 'Could not update the request');
+    }
+    return;
+  }
+
+  const password = generatePassword();
+  const clinic = clinicFromRequest(req);
+  confirmBtn.disabled = true;
+  try {
+    await Store.confirmPaymentRequest(req, clinic, password);
+  } catch (err) {
+    confirmBtn.disabled = false;
+    toast(err.message || 'Could not create the clinic');
+    return;
+  }
+
+  const base = new URL('.', window.location.href).toString().replace(/\/$/, '');
+  const text = [
+    `Welcome to QueueFlow Clinic — ${clinic.name}!`,
+    `Plan: ${clinic.plan} · ₹${Number(req.amount || 0).toLocaleString('en-IN')}/month`,
+    '',
+    `1. Reception desk: ${base}/index.html`,
+    `2. Settings: ${base}/admin.html`,
+    `3. Patient tracker: ${base}/patient.html`,
+    '',
+    `Login email: ${req.email}`,
+    `First password: ${password}`,
+    'Open the reception link and sign in with these. Change the password from the sign-in screen any time.'
+  ].join('\n');
+
+  $('shareText').textContent = text;
+  $('shareBox').hidden = false;
+  $('copyShareBtn').onclick = async () => {
+    try { await navigator.clipboard.writeText(text); toast('Message copied'); } catch (_) {}
+  };
+
+  const digits = String(req.phone || '').replace(/\D/g, '');
+  const wa = digits ? `https://wa.me/${digits.length === 10 ? '91' + digits : digits}?text=${encodeURIComponent(text)}` : '';
+  if (wa) window.open(wa, '_blank', 'noopener');
+
+  toast(`${clinic.name} created · WhatsApp message ready`);
+  await refresh();
+});
+
 $('searchClinics').addEventListener('input', renderClinics);
+
+// Plan names and their real daily caps come from config.js, so a price or cap change never
+// leaves this dropdown telling a clinic the wrong number.
+(() => {
+  const sel = $('ncPlan');
+  if (!sel) return;
+  sel.innerHTML = ['Basic', 'Pro', 'Ultra'].map(p =>
+    `<option value="${p}">${p} (${PLAN_LIMITS[p]} patients/day)</option>`).join('');
+})();
 
 $('newClinicForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -294,6 +512,7 @@ $('newClinicForm').addEventListener('submit', async e => {
     timezone: $('ncTz').value.trim() || 'Asia/Kolkata',
     opdHours: '10:00 AM - 2:00 PM · 6:00 PM - 9:00 PM',
     plan: $('ncPlan').value,
+    billing: 'monthly',
     status: 'active',
     planStartedAt: todayKey(),
     renewsAt: $('ncRenew').value || plus30Days(),
@@ -307,7 +526,10 @@ $('newClinicForm').addEventListener('submit', async e => {
       shifts: ['Morning', 'Evening']
     }]
   };
+  newClinic.graceEndsAtMs = graceEndsMs(newClinic.renewsAt);
+  newClinic.renewals = [];
   await Store.saveClinic(newClinic);
+  try { await Store.saveClinicStatus(newClinic); } catch (_) {}
   $('newClinicForm').reset();
   slugTouched = false;
   $('ncTz').value = 'Asia/Kolkata';
@@ -339,7 +561,9 @@ $('allClinicsList').addEventListener('change', async e => {
     const target = clinics.find(c => c.id === renewInp.dataset.renew);
     if (!target) return;
     target.renewsAt = renewInp.value;
+    target.graceEndsAtMs = graceEndsMs(target.renewsAt);
     await Store.saveClinic(target);
+    try { await Store.saveClinicStatus(target); } catch (_) {}
     await refresh();
     toast(`Renewal updated for ${target.name}`);
   }
@@ -352,22 +576,35 @@ $('allClinicsList').addEventListener('click', async e => {
     if (!target) return;
     target.status = target.status === 'suspended' ? 'active' : 'suspended';
     await Store.saveClinic(target);
+    try { await Store.saveClinicStatus(target); } catch (_) {}
     await refresh();
     toast(`${target.name} is now ${target.status === 'active' ? 'Active' : 'Paused'}`);
     return;
   }
-  const plusBtn = e.target.closest('[data-plus30]');
-  if (plusBtn) {
-    const target = clinics.find(c => c.id === plusBtn.dataset.plus30);
+  const renewBtn = e.target.closest('[data-renew1m]');
+  if (renewBtn) {
+    const target = clinics.find(c => c.id === renewBtn.dataset.renew1m);
     if (!target) return;
-    const baseMs = target.renewsAt && new Date(target.renewsAt).getTime() > Date.now()
-      ? new Date(target.renewsAt).getTime()
-      : Date.now();
-    target.renewsAt = new Date(baseMs + 30 * 86400000).toISOString().slice(0, 10);
+    const from = target.renewsAt || '';
+    const step = monthsForBilling(target.billing === 'yearly' ? 'yearly' : 'monthly');
+    let to = addMonths(from || todayIso(), step);
+    let months = step;
+    const today = todayIso();
+    while (to <= today && months < 120) { to = addMonths(to, step); months += step; }
+    const refInput = document.querySelector('[data-ref="' + target.id + '"]');
+    const reference = refInput ? refInput.value.trim() : '';
+    const billing = target.billing === 'yearly' ? 'yearly' : 'monthly';
+    const amount = planAmount(target.plan, billing);
+    const log = Array.isArray(target.renewals) ? target.renewals.slice(-23) : [];
+    log.push({ at: Date.now(), from, to, months, amount, billing, reference });
+    target.renewsAt = to;
     target.status = 'active';
+    target.renewals = log;
+    target.graceEndsAtMs = graceEndsMs(to);
     await Store.saveClinic(target);
+    try { await Store.saveClinicStatus(target); } catch (_) {}
     await refresh();
-    toast(`${target.name} extended +30 days`);
+    toast(target.name + ' renewed to ' + to + (months > 1 ? ' \u00b7 ' + months + ' months added to catch up' : ''));
     return;
   }
   const shareBtn = e.target.closest('[data-share]');
@@ -377,6 +614,15 @@ $('allClinicsList').addEventListener('click', async e => {
     const text = buildHandoverText(target);
     try { await navigator.clipboard.writeText(text); toast('Clinic handover links copied'); } catch (_) {}
   }
+});
+
+$('renewalsList').addEventListener('click', async e => {
+  const b = e.target.closest('[data-copyremind]');
+  if (!b) return;
+  const c = clinics.find(x => x.id === b.dataset.copyremind);
+  if (!c) return;
+  try { await navigator.clipboard.writeText(reminderText(c)); toast('Reminder copied'); }
+  catch (_) { toast('Could not copy the reminder'); }
 });
 
 $('loginForm').addEventListener('submit', async e => {
@@ -422,6 +668,11 @@ async function handleUser(u) {
 }
 
 Store.onAuth(handleUser);
+
+// Safety net: if auth state never resolves, still show the sign-in screen.
+setTimeout(() => {
+  if ($('loginView').hidden && $('appView').hidden && $('deniedView').hidden) $('loginView').hidden = false;
+}, 6000);
 </script>
 </body>
 </html>

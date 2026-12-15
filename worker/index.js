@@ -9,6 +9,8 @@
  * NEVER commit secrets to code.
  */
 
+import { parseInbound, decide, bookingReply, CAPS } from './booking.js';
+
 const SECURITY_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'X-Content-Type-Options': 'nosniff',
@@ -39,7 +41,7 @@ function isRateLimited(ip, limit = 60, windowMs = 60000) {
   return entry.count > limit;
 }
 
-const PRICES = { Basic: 2999, Pro: 5999, Ultra: 7999 }; // INR per month
+const PRICES = { Basic: 3999, Pro: 5999, Ultra: 14999 }; // INR per month
 
 async function validSignature(raw, sigHex, secret) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
@@ -118,6 +120,156 @@ async function provisionClinic(env, orderId, n) {
   return slug;
 }
 
+// ---------- chat booking helpers (Firestore REST + Meta send) ----------
+
+function istanbulDate(d) {
+  // Clinic day boundaries are IST; the token counter is per day.
+  const ist = new Date(d.getTime() + 5.5 * 3600 * 1000);
+  return ist.toISOString().slice(0, 10);
+}
+
+function fieldValue(v) {
+  if (typeof v === 'string') return { stringValue: v };
+  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(fieldValue) } };
+  if (v && typeof v === 'object') {
+    const fields = {};
+    for (const k of Object.keys(v)) fields[k] = fieldValue(v[k]);
+    return { mapValue: { fields } };
+  }
+  return { nullValue: null };
+}
+
+function fromFieldValue(v) {
+  if (!v) return null;
+  if ('stringValue' in v) return v.stringValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return Number(v.doubleValue);
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(fromFieldValue);
+  if ('mapValue' in v) {
+    const out = {};
+    const f = v.mapValue.fields || {};
+    for (const k of Object.keys(f)) out[k] = fromFieldValue(f[k]);
+    return out;
+  }
+  return null;
+}
+
+async function readClinic(env, token, clinicId) {
+  if (!clinicId || !/^[a-zA-Z0-9][a-zA-Z0-9-]{0,63}$/.test(clinicId)) return null;
+  const res = await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/clinics/${clinicId}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!res.ok) return null;
+  const doc = await res.json();
+  const data = {};
+  const fields = doc.fields || {};
+  for (const k of Object.keys(fields)) data[k] = fromFieldValue(fields[k]);
+  return { ...data, id: clinicId };
+}
+
+async function countToday(env, token, clinic, today) {
+  const base = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/clinics/${clinic.id}`;
+  const res = await fetch(`${base}:runQuery`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'queues' }] } })
+  });
+  if (!res.ok) return 0;
+  const rows = await res.json();
+  let count = 0;
+  for (const row of rows) {
+    const name = row.document && row.document.name || '';
+    const key = name.split('/').pop();
+    if (!key.includes('_' + today + '_')) continue;
+    const pts = fromFieldValue((row.document.fields || {}).patients) || [];
+    count += pts.length;
+  }
+  return count;
+}
+
+// Same rule as the browser: the counter is read and written inside one transaction.
+async function allocateTokenRest(env, token, clinic, today, booking) {
+  const doctors = Array.isArray(clinic.doctors) && clinic.doctors.length ? clinic.doctors : [{ id: 'dr-1', shifts: ['Morning'] }];
+  const doctor = doctors[0];
+  const hourIst = new Date(Date.now() + 5.5 * 3600 * 1000).getUTCHours();
+  const shift = hourIst < 15 ? 'Morning' : 'Evening';
+  const queueKey = `${doctor.id}_${today}_${shift}`;
+  const path = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/clinics/${clinic.id}/queues/${queueKey}`;
+  const base = `https://firestore.googleapis.com/v1/${path}`;
+  const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+
+  const begin = await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:beginTransaction`, {
+    method: 'POST', headers: auth, body: JSON.stringify({ options: { readWrite: {} } })
+  });
+  if (!begin.ok) throw new Error('beginTransaction ' + begin.status);
+  const tx = (await begin.json()).transaction;
+
+  const snap = await fetch(`${base}?transaction=${encodeURIComponent(tx)}`, { headers: auth });
+  const exists = snap.ok;
+  const doc = exists ? await snap.json() : null;
+  const data = {};
+  const fields = (doc && doc.fields) || {};
+  for (const k of Object.keys(fields)) data[k] = fromFieldValue(fields[k]);
+  const pts = Array.isArray(data.patients) ? data.patients : [];
+  const tokenNum = Math.max(Number(data.nextToken) || 1, ...pts.map(p => (p.token || 0) + 1), 1);
+  const record = { id: 'wa' + Date.now().toString(36), token: tokenNum, name: booking.name, phone: booking.phone, source: 'chat', status: 'waiting', addedAt: Date.now() };
+  const nextDoc = { doctorState: data.doctorState || 'in', doctorBackAt: data.doctorBackAt || null, nextToken: tokenNum + 1, patients: pts.concat(record) };
+
+  const commitBody = {
+    transaction: tx,
+    writes: [{
+      update: { name: path, fields: Object.fromEntries(Object.keys(nextDoc).map(k => [k, fieldValue(nextDoc[k])])) },
+      ...(exists && doc.updateTime ? { currentDocument: { updateTime: doc.updateTime } } : {})
+    }]
+  };
+  const commit = await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:commit`, {
+    method: 'POST', headers: auth, body: JSON.stringify(commitBody)
+  });
+  if (!commit.ok) throw new Error('commit ' + commit.status);
+  return { token: tokenNum, ahead: pts.filter(p => p.status === 'waiting').length, doctorId: doctor.id };
+}
+
+async function readWaState(env, token, waId) {
+  const res = await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/waState/${waId}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!res.ok) return null;
+  const doc = await res.json();
+  const fields = doc.fields || {};
+  const step = fields.step && fields.step.stringValue;
+  const clinic = fields.clinic && fields.clinic.stringValue;
+  return step ? { step, clinic } : null;
+}
+
+async function writeWaState(env, token, waId, state) {
+  const base = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/waState/${waId}`;
+  const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  if (!state) {
+    await fetch(base, { method: 'DELETE', headers: auth }).catch(() => {});
+    return;
+  }
+  await fetch(base, {
+    method: 'PATCH', headers: auth,
+    body: JSON.stringify({ fields: { step: { stringValue: state.step }, clinic: { stringValue: state.clinic }, updatedAt: { integerValue: String(Date.now()) } } })
+  }).catch(() => {});
+}
+
+async function sendWhatsApp(env, reply) {
+  const to = String(reply.to || '').replace(/\D/g, '');
+  if (!to) return;
+  const payload = reply.type === 'interactive'
+    ? { messaging_product: 'whatsapp', to, type: 'interactive', interactive: { type: 'button', body: { text: reply.body }, action: { buttons: reply.buttons.map(b => ({ type: 'reply', reply: { id: b.id, title: b.title.slice(0, 20) } })) } } }
+    : { messaging_product: 'whatsapp', to, type: 'text', text: { body: reply.text } };
+  await fetch(`https://graph.facebook.com/v20.0/${env.WHATSAPP_PHONE_ID}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.WHATSAPP_TOKEN}` },
+    body: JSON.stringify(payload)
+  });
+}
+
 export default {
   async fetch(request, env) {
     const allowedOrigin = env.ALLOWED_ORIGIN || '*';
@@ -170,6 +322,91 @@ export default {
         return json({ error: 'Provision failed' }, 500, allowedOrigin); // Razorpay retries automatically
       }
     }
+    // Meta's one-time webhook check: echo the challenge when the verify token matches.
+    if (url.pathname === '/wa/webhook' && request.method === 'GET') {
+      const mode = url.searchParams.get('hub.mode');
+      const token = url.searchParams.get('hub.verify_token');
+      const challenge = url.searchParams.get('hub.challenge');
+      if (mode === 'subscribe' && env.WHATSAPP_VERIFY_TOKEN && token === env.WHATSAPP_VERIFY_TOKEN) {
+        return new Response(String(challenge || ''), { status: 200, headers: { 'Content-Type': 'text/plain' } });
+      }
+      return new Response('forbidden', { status: 403 });
+    }
+
+    // 1c. WhatsApp inbound webhook: patients book a token from the chat (Ultra plan).
+    //     Meta posts here. Without the service account secret the endpoint answers in
+    //     simulate mode, so the whole conversation can be exercised before Meta exists.
+    if (url.pathname === '/wa/webhook' && request.method === 'POST') {
+      const raw = await request.text();
+      let body = null;
+      try { body = JSON.parse(raw); } catch (_) { return json({ error: 'Bad JSON' }, 400, allowedOrigin); }
+
+      const inbound = parseInbound(body);
+      if (!inbound) return json({ ok: true, ignored: 'no message' }, 200, allowedOrigin);
+
+      const sim = body.simulate || null;
+      const canWrite = Boolean(env.FIREBASE_SERVICE_ACCOUNT) && !sim;
+      const today = istanbulDate(new Date());
+
+      let clinic = null;
+      let todayCount = 0;
+      if (sim) {
+        clinic = sim.clinic || null;
+        todayCount = Number(sim.todayCount || 0);
+      } else if (inbound.clinic) {
+        const token = await googleToken(env).catch(() => null);
+        if (token) {
+          clinic = await readClinic(env, token, inbound.clinic);
+          if (clinic) todayCount = await countToday(env, token, clinic, today);
+        }
+      }
+
+      // The name step needs to remember which clinic the patient is booking. In live mode that
+      // lives in waState/{waId}; in simulate mode the caller passes it in.
+      let savedState = (sim && sim.state) || null;
+      if (!sim && env.FIREBASE_SERVICE_ACCOUNT) {
+        const st = await googleToken(env).catch(() => null);
+        if (st) savedState = await readWaState(env, st, inbound.waId);
+      }
+
+      const facts = {
+        clinic,
+        now: Date.now(),
+        todayCount,
+        avgMins: Number((sim && sim.avgMins) || (clinic && clinic.avgMins) || 10),
+        state: savedState
+      };
+      const out = decide(inbound, facts);
+
+      if (out.action === 'book' && canWrite && clinic) {
+        const doc = await readClinic(env, await googleToken(env), clinic.id);
+        const alloc = await allocateTokenRest(env, await googleToken(env), doc, today, out.booking);
+        const track = (env.APP_BASE_URL || '') + '/patient.html?c=' + encodeURIComponent(doc.id) + '&d=' + encodeURIComponent(alloc.doctorId) + '&t=' + alloc.token;
+        const msg = bookingReply(doc, alloc.token, alloc.ahead, facts.avgMins, track);
+        msg.to = inbound.waId;
+        out.replies = [msg];
+      } else if (out.action === 'book') {
+        // No service account yet: show the exact reply the patient would get, with a sample token.
+        const sample = todayCount + 1;
+        const track = (env.APP_BASE_URL || '') + '/patient.html?c=' + encodeURIComponent(clinic ? clinic.id : inbound.clinic) + '&d=sample&t=' + sample;
+        const msg = bookingReply(clinic || { name: inbound.clinic, upiId: '' }, sample, todayCount, facts.avgMins, track);
+        msg.to = inbound.waId;
+        out.replies = [msg];
+        out.simulated = true;
+      }
+
+      if (!sim && env.FIREBASE_SERVICE_ACCOUNT) {
+        const st = await googleToken(env).catch(() => null);
+        if (st) await writeWaState(env, st, inbound.waId, out.state);
+      }
+
+      // Real Meta send only when both the Cloud API token and the number are configured.
+      if (env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID && !sim) {
+        for (const r of out.replies) await sendWhatsApp(env, r);
+      }
+      return json({ ok: true, action: out.action, simulated: !canWrite, replies: out.replies, state: out.state || null }, 200, allowedOrigin);
+    }
+
     // 2. Optional Pro-tier WhatsApp Cloud API sender
     if (url.pathname === '/api/whatsapp' && request.method === 'POST') {
       if (!env.WHATSAPP_TOKEN || !env.WHATSAPP_PHONE_ID) {
