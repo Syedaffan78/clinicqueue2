@@ -16,3 +16,5 @@ enabled = true
 [vars]
 APP_BASE_URL = "https://queueflow-clinic.markonestudio78.workers.dev"
 ALLOWED_ORIGIN = "https://queueflow-clinic.markonestudio78.workers.dev"
+FIREBASE_PROJECT_ID = "queueflow-clinic-app"
+FIREBASE_WEB_API_KEY = "AIzaSyAD-W-4Bxu-z5QKAuvVkxonnsjmH__CIBI"
