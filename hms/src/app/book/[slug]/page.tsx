@@ -91,7 +91,7 @@ export default function PublicBookPage({ params }: { params: Promise<{ slug: str
     }
   }, []);
 
-  const { data, isLoading } = useQuery<PublicQueue>({
+  const { data, isLoading, isError } = useQuery<PublicQueue>({
     queryKey: ['public-queue', slug, doctorId, shift],
     queryFn: async () => {
       const sp = new URLSearchParams({ slug, shift });
@@ -355,6 +355,11 @@ export default function PublicBookPage({ params }: { params: Promise<{ slug: str
                 ) : null}
               </div>
 
+              {isError && (
+                <p className="text-[13px] text-[#b64400]">
+                  Hospital queue is currently unavailable. Please check the link or try again shortly.
+                </p>
+              )}
               {formError && <p className="text-[13px] text-[#b64400]">{formError}</p>}
 
               <Button
@@ -362,11 +367,13 @@ export default function PublicBookPage({ params }: { params: Promise<{ slug: str
                 size="lg"
                 className="w-full"
                 style={{ backgroundColor: brandColor }}
-                disabled={bookMutation.isPending || docState === 'out'}
+                disabled={bookMutation.isPending || !data?.activeDoctor || docState === 'out'}
               >
                 <AnimatedIcon icon={Ticket} className="h-4 w-4" />
                 {bookMutation.isPending
                   ? 'Processing Payment & Assigning Token…'
+                  : !data?.activeDoctor
+                  ? 'Queue Unavailable'
                   : docState === 'out'
                   ? 'OPD Shift Ended'
                   : `Pay ₹${fee} & Book Queue Token`}

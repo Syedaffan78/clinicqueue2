@@ -1,7 +1,28 @@
 import crypto from 'node:crypto';
 import { padToken } from '@/lib/domain';
 
+/**
+ * Transactional-only WhatsApp policy:
+ * Only dispatch OPD booking confirmations (token + live tracking + invoice PDF)
+ * to patients who just booked. Never send bulk promotional or cold messages.
+ */
 export const WHATSAPP_CAPS = { BASIC: 60, PRO: 150, ULTRA: 400 } as const;
+
+const recentDispatches = new Map<string, number>();
+const DEDUPE_WINDOW_MS = 10 * 60_000;
+
+function isDuplicateDispatch(key: string): boolean {
+  const now = Date.now();
+  const prev = recentDispatches.get(key);
+  if (prev && now - prev < DEDUPE_WINDOW_MS) return true;
+  if (recentDispatches.size > 500) {
+    for (const [k, ts] of recentDispatches) {
+      if (now - ts >= DEDUPE_WINDOW_MS) recentDispatches.delete(k);
+    }
+  }
+  recentDispatches.set(key, now);
+  return false;
+}
 
 export interface InboundMessage {
   waId: string;
@@ -145,6 +166,10 @@ export async function dispatchWhatsAppBookingConfirmation(p: BookingWhatsAppPara
   provider: 'evolution' | 'webhook' | 'meta_cloud' | 'none';
 }> {
   const payload = buildBookingWhatsAppPayload(p);
+  const dedupeKey = `${p.clinicSlug}:${p.patientPhone}:${p.dateKey}:${p.tokenNumber}`;
+  if (!p.tokenNumber || p.tokenNumber <= 0 || isDuplicateDispatch(dedupeKey)) {
+    return { ...payload, autoSent: false, provider: 'none' };
+  }
 
   // 1. Evolution API (supports both Baileys clinic SIM and Official Meta Cloud API)
   const evoUrl = process.env.EVOLUTION_API_URL?.replace(/\/+$/, '');

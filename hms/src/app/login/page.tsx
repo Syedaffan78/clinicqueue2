@@ -13,9 +13,8 @@ const DEMO_ACCOUNTS = [
   { label: 'Super Admin', email: 'superadmin@queueflow.hms', pass: 'SuperAdmin@1234' },
   { label: 'Hospital Admin', email: 'admin@sanjeevani.hms', pass: 'Demo@1234' },
   { label: 'Doctor', email: 'dr.meera@sanjeevani.hms', pass: 'Demo@1234' },
-  { label: 'Reception', email: 'desk@sanjeevani.hms', pass: 'Demo@1234' },
-  { label: 'Pharmacist', email: 'pharmacy@sanjeevani.hms', pass: 'Demo@1234' },
-  { label: 'Lab Tech', email: 'lab@sanjeevani.hms', pass: 'Demo@1234' },
+  { label: 'Reception (Senior)', email: 'desk@sanjeevani.hms', pass: 'Demo@1234' },
+  { label: 'Reception (Counter 2)', email: 'desk2@sanjeevani.hms', pass: 'Demo@1234' },
 ];
 
 export default function LoginPage() {
@@ -36,7 +35,11 @@ export default function LoginPage() {
     });
     setLoading(false);
     if (res?.error) {
-      setError('Invalid email or password. Please check your credentials.');
+      setError(
+        res.error === 'Configuration'
+          ? 'Server/database connection error. Ensure DATABASE_URL is reachable and schema is pushed.'
+          : 'Invalid email or password. Please check your credentials.'
+      );
       return;
     }
     const me = await fetch('/api/permissions/me').then((r) => r.json()).catch(() => null);

@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: queueflow-whatsapp-bridge
+    runtime: node
+    rootDir: whatsapp-bridge
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: WHATSAPP_WEBHOOK_SECRET
+        generateValue: true

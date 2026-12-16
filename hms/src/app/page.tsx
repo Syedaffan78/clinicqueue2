@@ -36,19 +36,21 @@ export default function HomePage() {
           together.
         </h1>
         <p className="mx-auto mt-6 max-w-[620px] font-serif text-[18px] leading-[1.56] text-[#615d59]">
-          An ERP-grade Hospital Management System built on Notion warmth — 10-digit patient recall, minimal-click OPD queues, e-Prescriptions, Lab, Pharmacy, and instant PDF billing.
+          Streamlined Hospital OPD Queue &amp; Booking — Super Admin hospital branding, role-aligned receptionists, online fee checkout, automatic WhatsApp links, and branded cash &amp; online invoices.
         </p>
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-          <Link href="/login">
-            <Button variant="primary" size="lg">
-              Sign in to Workspace
-              <AnimatedIcon icon={ArrowRight} motion="hover-nudge" className="h-4 w-4" />
-            </Button>
+          <Link
+            href="/login"
+            className="inline-flex h-12 items-center gap-2 rounded-[10px] bg-[#0075de] px-6 text-[15px] font-semibold text-white transition hover:bg-[#0062ba]"
+          >
+            Sign in to Workspace
+            <AnimatedIcon icon={ArrowRight} motion="hover-nudge" className="h-4 w-4" />
           </Link>
-          <Link href="/track/sanjeevani-hospital">
-            <Button variant="ghost" size="lg">
-              View Live Patient Board
-            </Button>
+          <Link
+            href="/track/sanjeevani-hospital"
+            className="inline-flex h-12 items-center gap-2 rounded-[10px] border border-black/[0.12] bg-white px-6 text-[15px] font-semibold text-[#111111] transition hover:bg-[#f6f5f4]"
+          >
+            View Live Patient Board
           </Link>
         </div>
       </section>
@@ -75,10 +77,10 @@ export default function HomePage() {
             <div>
               <AnimatedIcon icon={Stethoscope} className="h-6 w-6 text-[#000000]" />
               <h2 className="mt-4 text-[22px] font-bold tracking-[-0.242px] text-[#000000]">
-                Connected ERP Flow
+                OPD Queue &amp; Shifts
               </h2>
               <p className="mt-2 text-[16px] leading-[1.5] text-[#000000]/80">
-                1-click Doctor consultation routes Rx to Pharmacy, tests to Lab, and drafts the invoice.
+                1-click walk-in tokens, doctor availability status, and Morning/Evening shift timings.
               </p>
             </div>
             <Link href="/login" className="mt-5 text-[14px] font-medium text-[#000000] hover:underline">
