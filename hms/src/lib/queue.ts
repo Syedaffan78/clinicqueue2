@@ -1,4 +1,4 @@
-import type { TokenSource } from '@prisma/client';
+import type { InvoiceStatus, PaymentMethod, TokenSource } from '@prisma/client';
 import { db } from '@/lib/db';
 import { isClinicPaused, isValidPhone10, normalizePhone10, todayKey } from '@/lib/domain';
 
@@ -17,8 +17,18 @@ export async function allocateTokenTx(params: {
   patientName: string;
   patientPhone: string;
   preferredLang?: string;
+  gender?: string;
+  age?: number | null;
+  bloodGroup?: string;
+  allergies?: string;
+  notes?: string;
   shift?: string;
   source?: TokenSource;
+  createInvoice?: boolean;
+  paymentMethod?: PaymentMethod;
+  paymentStatus?: InvoiceStatus;
+  paymentRef?: string;
+  discount?: number;
 }) {
   const {
     clinicId,
@@ -26,8 +36,18 @@ export async function allocateTokenTx(params: {
     patientName,
     patientPhone,
     preferredLang = 'en',
+    gender = '',
+    age = null,
+    bloodGroup = '',
+    allergies = '',
+    notes = '',
     shift = 'Morning',
     source = 'DESK',
+    createInvoice = true,
+    paymentMethod = 'CASH',
+    paymentStatus = 'PAID',
+    paymentRef = '',
+    discount = 0,
   } = params;
 
   return db.$transaction(async (tx) => {
@@ -35,7 +55,14 @@ export async function allocateTokenTx(params: {
       where: { id: clinicId },
       select: {
         id: true,
+        slug: true,
         name: true,
+        phone: true,
+        address: true,
+        tagline: true,
+        logoUrl: true,
+        brandColor: true,
+        countryCode: true,
         timezone: true,
         status: true,
         renewsAt: true,
@@ -81,6 +108,21 @@ export async function allocateTokenTx(params: {
           name: patientName.trim().slice(0, 80),
           phone: phoneKey,
           preferredLang,
+          gender,
+          age,
+          bloodGroup,
+          allergies,
+        },
+      });
+    } else if (gender || age !== null || bloodGroup || allergies) {
+      patient = await tx.patient.update({
+        where: { id: patient.id },
+        data: {
+          ...(patientName.trim() ? { name: patientName.trim().slice(0, 80) } : {}),
+          ...(gender ? { gender } : {}),
+          ...(age !== null ? { age } : {}),
+          ...(bloodGroup ? { bloodGroup } : {}),
+          ...(allergies ? { allergies } : {}),
         },
       });
     }
@@ -102,13 +144,58 @@ export async function allocateTokenTx(params: {
         tokenNumber: nextNumber,
         status: 'WAITING',
         source,
+        notes: notes.slice(0, 200),
       },
       include: {
-        patient: { select: { id: true, mrn: true, name: true, phone: true, preferredLang: true } },
-        doctor: { select: { id: true, name: true, specialty: true } },
+        patient: {
+          select: {
+            id: true,
+            mrn: true,
+            name: true,
+            phone: true,
+            preferredLang: true,
+            gender: true,
+            age: true,
+          },
+        },
+        doctor: { select: { id: true, name: true, specialty: true, consultationFee: true } },
       },
     });
 
-    return { token, clinic, dateKey };
+    let invoice = null;
+    if (createInvoice) {
+      const fee = Math.max(0, doctor.consultationFee || 500);
+      const safeDiscount = Math.min(fee, Math.max(0, discount));
+      const total = fee - safeDiscount;
+      const invCount = await tx.invoice.count({ where: { clinicId } });
+      const compactDate = dateKey.replace(/-/g, '');
+      const invoiceNo = `INV-${compactDate}-${String(invCount + 1).padStart(4, '0')}`;
+
+      invoice = await tx.invoice.create({
+        data: {
+          clinicId,
+          patientId: patient.id,
+          queueTokenId: token.id,
+          invoiceNo,
+          items: [
+            {
+              label: `OPD Consultation — ${doctor.name} (${shift})`,
+              qty: 1,
+              rate: fee,
+            },
+          ],
+          subtotal: fee,
+          discount: safeDiscount,
+          total,
+          status: paymentStatus,
+          paymentMethod: paymentStatus === 'PAID' ? paymentMethod : null,
+          paymentRef,
+          source,
+          paidAt: paymentStatus === 'PAID' ? new Date() : null,
+        },
+      });
+    }
+
+    return { token, invoice, clinic, dateKey };
   });
 }

@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import { PrismaClient, type PlanTier } from '@prisma/client';
+import { PrismaClient, type ModuleKey, type PlanTier } from '@prisma/client';
 import { buildDefaultRolePermissions, MODULE_CATALOG, PLAN_ENTITLEMENTS } from '../src/lib/domain';
 
 const prisma = new PrismaClient();
@@ -7,12 +7,25 @@ const prisma = new PrismaClient();
 async function seedClinic(opts: {
   slug: string;
   name: string;
+  tagline: string;
+  address: string;
+  brandColor: string;
   plan: PlanTier;
   phone: string;
   upiId: string;
   adminEmail: string;
-  doctors: Array<{ name: string; specialty: string; email: string }>;
-  receptionEmail: string;
+  doctors: Array<{ name: string; specialty: string; email: string; fee: number }>;
+  receptionists: Array<{
+    name: string;
+    email: string;
+    permissions?: Array<{
+      moduleKey: ModuleKey;
+      canRead: boolean;
+      canCreate: boolean;
+      canUpdate: boolean;
+      canDelete: boolean;
+    }>;
+  }>;
 }) {
   const ent = PLAN_ENTITLEMENTS[opts.plan];
   const renewsAt = new Date(Date.now() + 30 * 86_400_000);
@@ -23,6 +36,9 @@ async function seedClinic(opts: {
     create: {
       slug: opts.slug,
       name: opts.name,
+      tagline: opts.tagline,
+      address: opts.address,
+      brandColor: opts.brandColor,
       plan: opts.plan,
       phone: opts.phone,
       upiId: opts.upiId,
@@ -73,17 +89,29 @@ async function seedClinic(opts: {
     },
   });
 
-  await prisma.user.upsert({
-    where: { email: opts.receptionEmail },
-    update: {},
-    create: {
-      email: opts.receptionEmail,
-      name: 'Front Desk Reception',
-      passwordHash: pwHash,
-      role: 'RECEPTIONIST',
-      clinicId: clinic.id,
-    },
-  });
+  for (const rec of opts.receptionists) {
+    const recUser = await prisma.user.upsert({
+      where: { email: rec.email },
+      update: {},
+      create: {
+        email: rec.email,
+        name: rec.name,
+        passwordHash: pwHash,
+        role: 'RECEPTIONIST',
+        clinicId: clinic.id,
+      },
+    });
+
+    if (rec.permissions?.length) {
+      for (const perm of rec.permissions) {
+        await prisma.userPermission.upsert({
+          where: { userId_moduleKey: { userId: recUser.id, moduleKey: perm.moduleKey } },
+          update: perm,
+          create: { userId: recUser.id, ...perm },
+        });
+      }
+    }
+  }
 
   for (const d of opts.doctors) {
     const docUser = await prisma.user.upsert({
@@ -105,6 +133,7 @@ async function seedClinic(opts: {
           userId: docUser.id,
           name: d.name,
           specialty: d.specialty,
+          consultationFee: d.fee,
           defaultMins: 10,
           shifts: ['Morning', 'Evening'],
         },
@@ -132,82 +161,61 @@ async function main() {
   await seedClinic({
     slug: 'sharma-clinic',
     name: 'Sharma Clinic',
+    tagline: 'Compassionate Family & OPD Care',
+    address: '14 MG Road, Indiranagar, Bengaluru 560038',
+    brandColor: '#0075de',
     plan: 'BASIC',
     phone: '+91 98450 22110',
     upiId: 'sharmaclinic@upi',
     adminEmail: 'admin@sharma.hms',
-    receptionEmail: 'desk@sharma.hms',
     doctors: [
-      { name: 'Dr. Rakesh Sharma', specialty: 'General Physician', email: 'dr.sharma@sharma.hms' },
+      { name: 'Dr. Rakesh Sharma', specialty: 'General Physician', email: 'dr.sharma@sharma.hms', fee: 400 },
+    ],
+    receptionists: [
+      { name: 'Priya Front Desk', email: 'desk@sharma.hms' },
     ],
   });
 
   await seedClinic({
-    slug: 'nirmal-clinic',
-    name: 'Nirmal Multispeciality Clinic',
-    plan: 'PRO',
-    phone: '+91 98450 33220',
-    upiId: 'nirmalclinic@upi',
-    adminEmail: 'admin@nirmal.hms',
-    receptionEmail: 'desk@nirmal.hms',
-    doctors: [
-      { name: 'Dr. Anjali Deshpande', specialty: 'General Medicine', email: 'dr.anjali@nirmal.hms' },
-      { name: 'Dr. Vikram Rao', specialty: 'Orthopaedics', email: 'dr.vikram@nirmal.hms' },
-    ],
-  });
-
-  const sanjeevani = await seedClinic({
     slug: 'sanjeevani-hospital',
     name: 'Sanjeevani Hospital',
+    tagline: '24x7 Multispeciality OPD & Diagnostics',
+    address: '88 Residency Road, Bengaluru 560025',
+    brandColor: '#0f766e',
     plan: 'ULTRA',
     phone: '+91 98450 77880',
     upiId: 'sanjeevani@upi',
     adminEmail: 'admin@sanjeevani.hms',
-    receptionEmail: 'desk@sanjeevani.hms',
     doctors: [
-      { name: 'Dr. Meera Iyer', specialty: 'General Medicine', email: 'dr.meera@sanjeevani.hms' },
-      { name: 'Dr. Arjun Nair', specialty: 'Cardiology', email: 'dr.arjun@sanjeevani.hms' },
+      { name: 'Dr. Meera Iyer', specialty: 'General Medicine', email: 'dr.meera@sanjeevani.hms', fee: 600 },
+    ],
+    receptionists: [
+      {
+        name: 'Ananya (Senior Reception)',
+        email: 'desk@sanjeevani.hms',
+        permissions: [
+          { moduleKey: 'OPD_QUEUE', canRead: true, canCreate: true, canUpdate: true, canDelete: true },
+          { moduleKey: 'PATIENT_MASTER', canRead: true, canCreate: true, canUpdate: true, canDelete: false },
+          { moduleKey: 'OPD_BILLING', canRead: true, canCreate: true, canUpdate: true, canDelete: false },
+          { moduleKey: 'WHATSAPP_QR', canRead: true, canCreate: true, canUpdate: true, canDelete: false },
+          { moduleKey: 'SETTINGS', canRead: true, canCreate: false, canUpdate: true, canDelete: false },
+        ],
+      },
+      {
+        name: 'Rohan (Queue Counter 2)',
+        email: 'desk2@sanjeevani.hms',
+        permissions: [
+          { moduleKey: 'OPD_QUEUE', canRead: true, canCreate: true, canUpdate: true, canDelete: false },
+          { moduleKey: 'PATIENT_MASTER', canRead: true, canCreate: true, canUpdate: false, canDelete: false },
+          { moduleKey: 'OPD_BILLING', canRead: true, canCreate: true, canUpdate: false, canDelete: false },
+          { moduleKey: 'WHATSAPP_QR', canRead: true, canCreate: true, canUpdate: false, canDelete: false },
+          { moduleKey: 'SETTINGS', canRead: false, canCreate: false, canUpdate: false, canDelete: false },
+        ],
+      },
     ],
   });
 
-  const staffHash = await bcrypt.hash('Demo@1234', 10);
-  await prisma.user.upsert({
-    where: { email: 'pharmacy@sanjeevani.hms' },
-    update: {},
-    create: {
-      email: 'pharmacy@sanjeevani.hms',
-      name: 'Sanjeevani Pharmacist',
-      passwordHash: staffHash,
-      role: 'PHARMACIST',
-      clinicId: sanjeevani.id,
-    },
-  });
-  await prisma.user.upsert({
-    where: { email: 'lab@sanjeevani.hms' },
-    update: {},
-    create: {
-      email: 'lab@sanjeevani.hms',
-      name: 'Sanjeevani Lab Tech',
-      passwordHash: staffHash,
-      role: 'LAB_TECH',
-      clinicId: sanjeevani.id,
-    },
-  });
-
-  const meds = [
-    { name: 'Tab. Paracetamol 650mg', sku: 'MED-001', stockQty: 240, unitPrice: 15 },
-    { name: 'Cap. Amoxicillin 500mg', sku: 'MED-002', stockQty: 120, unitPrice: 45 },
-    { name: 'Tab. Cetirizine 10mg', sku: 'MED-003', stockQty: 180, unitPrice: 12 },
-  ];
-  for (const m of meds) {
-    await prisma.medication.upsert({
-      where: { clinicId_sku: { clinicId: sanjeevani.id, sku: m.sku } },
-      update: {},
-      create: { clinicId: sanjeevani.id, ...m },
-    });
-  }
-
-  console.log('Seeded QueueFlow HMS SaaS successfully.');
+  console.log('Seeded QueueFlow OPD SaaS successfully.');
 }
 
 main()

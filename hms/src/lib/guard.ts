@@ -54,17 +54,26 @@ export async function requireTenantSession(
     }
 
     if (user.role !== 'CLINIC_ADMIN') {
-      const perm = await db.rolePermission.findUnique({
-        where: {
-          clinicId_role_moduleKey: {
-            clinicId: clinic.id,
-            role: user.role as UserRole,
-            moduleKey,
-          },
-        },
+      const userPerm = await db.userPermission.findUnique({
+        where: { userId_moduleKey: { userId: user.id, moduleKey } },
       });
-      if (!perm || !perm[action]) {
-        throw new AuthError(`Role ${user.role} lacks ${action} on ${moduleKey}`, 403);
+      if (userPerm) {
+        if (!userPerm[action]) {
+          throw new AuthError(`User lacks ${action} on ${moduleKey}`, 403);
+        }
+      } else {
+        const perm = await db.rolePermission.findUnique({
+          where: {
+            clinicId_role_moduleKey: {
+              clinicId: clinic.id,
+              role: user.role as UserRole,
+              moduleKey,
+            },
+          },
+        });
+        if (!perm || !perm[action]) {
+          throw new AuthError(`Role ${user.role} lacks ${action} on ${moduleKey}`, 403);
+        }
       }
     }
   }
@@ -72,15 +81,20 @@ export async function requireTenantSession(
   return { user, clinicId: clinic.id };
 }
 
-export async function getEffectivePermissions(clinicId: string, role: UserRole) {
+export async function getEffectivePermissions(clinicId: string, role: UserRole, userId?: string) {
   const modules = await db.clinicModule.findMany({ where: { clinicId } });
-  const perms = await db.rolePermission.findMany({ where: { clinicId, role } });
-  const permMap = new Map(perms.map((p) => [p.moduleKey, p]));
+  const rolePerms = await db.rolePermission.findMany({ where: { clinicId, role } });
+  const rolePermMap = new Map(rolePerms.map((p) => [p.moduleKey, p]));
+
+  const userPerms = userId
+    ? await db.userPermission.findMany({ where: { userId } })
+    : [];
+  const userPermMap = new Map(userPerms.map((p) => [p.moduleKey, p]));
 
   return modules
     .filter((m) => m.enabled)
     .map((m) => {
-      const p = permMap.get(m.moduleKey);
+      const p = userPermMap.get(m.moduleKey) ?? rolePermMap.get(m.moduleKey);
       return {
         moduleKey: m.moduleKey,
         canRead: role === 'CLINIC_ADMIN' ? true : Boolean(p?.canRead),

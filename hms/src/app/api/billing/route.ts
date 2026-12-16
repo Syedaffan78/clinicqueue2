@@ -15,6 +15,8 @@ const createInvoiceSchema = z.object({
     })
   ),
   discount: z.number().int().min(0).default(0),
+  paymentMethod: z.nativeEnum(PaymentMethod).optional(),
+  markPaid: z.boolean().optional(),
 });
 
 const settleInvoiceSchema = z.object({
@@ -28,14 +30,31 @@ export async function GET() {
     const [clinic, invoices] = await Promise.all([
       db.clinic.findUniqueOrThrow({
         where: { id: clinicId },
-        select: { upiId: true, name: true, countryCode: true },
+        select: {
+          upiId: true,
+          name: true,
+          phone: true,
+          address: true,
+          tagline: true,
+          logoUrl: true,
+          brandColor: true,
+          countryCode: true,
+        },
       }),
       db.invoice.findMany({
         where: { clinicId },
         orderBy: { createdAt: 'desc' },
-        take: 50,
+        take: 25,
         include: {
           patient: { select: { id: true, mrn: true, name: true, phone: true } },
+          queueToken: {
+            select: {
+              tokenNumber: true,
+              shift: true,
+              dateKey: true,
+              doctor: { select: { name: true } },
+            },
+          },
         },
       }),
     ]);
@@ -58,6 +77,7 @@ export async function POST(req: NextRequest) {
     const total = Math.max(0, subtotal - d.discount);
     const count = await db.invoice.count({ where: { clinicId } });
     const invoiceNo = `INV-${String(count + 1).padStart(5, '0')}`;
+    const isPaid = Boolean(d.markPaid && d.paymentMethod);
 
     const invoice = await db.invoice.create({
       data: {
@@ -68,7 +88,9 @@ export async function POST(req: NextRequest) {
         subtotal,
         discount: d.discount,
         total,
-        status: 'UNPAID',
+        status: isPaid ? 'PAID' : 'UNPAID',
+        paymentMethod: isPaid ? d.paymentMethod : null,
+        paidAt: isPaid ? new Date() : null,
       },
     });
 

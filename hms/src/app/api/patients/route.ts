@@ -33,9 +33,9 @@ export async function GET(req: NextRequest) {
           : {}),
       },
       orderBy: { updatedAt: 'desc' },
-      take: 50,
+      take: 25,
       include: {
-        _count: { select: { encounters: true, queueTokens: true, invoices: true } },
+        _count: { select: { queueTokens: true, invoices: true } },
       },
     });
 

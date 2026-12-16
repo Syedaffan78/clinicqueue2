@@ -6,9 +6,7 @@ import { useEffect, useState } from 'react';
 import {
   Activity,
   CreditCard,
-  FlaskConical,
   LayoutGrid,
-  Pill,
   Search,
   Settings,
   Stethoscope,
@@ -25,12 +23,10 @@ interface PaletteItem {
 const ITEMS: Array<PaletteItem & { icon: typeof Activity }> = [
   { label: 'Role Workspace Dashboard', href: '/app/dashboard', icon: LayoutGrid },
   { label: 'OPD Queue & Reception Desk', href: '/app/desk', moduleKey: 'OPD_QUEUE', icon: Activity },
-  { label: 'Doctor Console & e-Rx', href: '/app/doctor', moduleKey: 'EMR_CONSULTATION', icon: Stethoscope },
+  { label: 'Doctor OPD Queue', href: '/app/doctor', moduleKey: 'OPD_QUEUE', icon: Stethoscope },
   { label: 'Patient Master Registry', href: '/app/patients', moduleKey: 'PATIENT_MASTER', icon: Users },
-  { label: 'Lab Orders (LIS)', href: '/app/lab', moduleKey: 'LAB_LIS', icon: FlaskConical },
-  { label: 'Pharmacy & Stock', href: '/app/pharmacy', moduleKey: 'PHARMACY', icon: Pill },
-  { label: 'OPD Billing & UPI', href: '/app/billing', moduleKey: 'OPD_BILLING', icon: CreditCard },
-  { label: 'Clinic Settings & RBAC', href: '/app/settings', icon: Settings },
+  { label: 'OPD Billing & Invoices', href: '/app/billing', moduleKey: 'OPD_BILLING', icon: CreditCard },
+  { label: 'Hospital Branding & Shifts', href: '/app/settings', moduleKey: 'SETTINGS', icon: Settings },
 ];
 
 export function CommandPalette({ allowedModules }: { allowedModules: string[] }) {

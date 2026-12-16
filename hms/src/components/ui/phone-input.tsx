@@ -15,8 +15,7 @@ export interface LookedUpPatient {
   bloodGroup: string;
   allergies: string;
   preferredLang: string;
-  _count: { encounters: number; queueTokens: number };
-  encounters: Array<{ diagnosis: string; createdAt: string }>;
+  _count: { queueTokens: number; invoices?: number };
 }
 
 interface PhoneInputProps {
@@ -120,8 +119,7 @@ export function PhoneInput({
               Returning Patient · {matched.name} ({matched.mrn})
             </div>
             <div className="text-[12px] text-[#615d59] tabular-nums">
-              {matched._count.queueTokens} past visits · {matched._count.encounters} clinical records
-              {matched.encounters[0]?.diagnosis ? ` · Last: ${matched.encounters[0].diagnosis}` : ''}
+              {matched._count.queueTokens} past visits · {matched._count.invoices ?? 0} invoices
             </div>
           </div>
         </div>

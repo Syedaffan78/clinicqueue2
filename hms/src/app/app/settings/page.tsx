@@ -30,7 +30,7 @@ interface SettingsResponse {
   }>;
 }
 
-const ROLES = ['DOCTOR', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECH'] as const;
+const ROLES = ['DOCTOR', 'RECEPTIONIST'] as const;
 
 export default function SettingsPage() {
   const qc = useQueryClient();

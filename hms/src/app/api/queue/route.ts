@@ -1,25 +1,36 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { InvoiceStatus, PaymentMethod } from '@prisma/client';
 import { db } from '@/lib/db';
 import { computeAvgMins, todayKey } from '@/lib/domain';
 import { requireTenantSession } from '@/lib/guard';
 import { apiError } from '@/lib/http';
 import { allocateTokenTx } from '@/lib/queue';
+import { generateInvoicePdfById } from '@/lib/invoice-service';
+import { dispatchWhatsAppBookingConfirmation } from '@/lib/whatsapp';
 
 const createTokenSchema = z.object({
   doctorId: z.string().min(1),
   patientName: z.string().min(1).max(80),
   patientPhone: z.string().regex(/^\d{10}$/, 'Enter a valid 10-digit mobile number'),
   preferredLang: z.string().optional(),
+  gender: z.string().max(20).optional(),
+  age: z.number().int().min(0).max(120).nullable().optional(),
+  bloodGroup: z.string().max(10).optional(),
+  allergies: z.string().max(200).optional(),
+  notes: z.string().max(200).optional(),
   shift: z.enum(['Morning', 'Evening']).optional(),
+  paymentMethod: z.nativeEnum(PaymentMethod).optional(),
+  paymentStatus: z.nativeEnum(InvoiceStatus).optional(),
+  discount: z.number().int().min(0).optional(),
 });
 
 const patchQueueSchema = z.object({
-  action: z.enum(['CALL_NEXT', 'MARK_DONE', 'SKIP', 'CANCEL', 'DOCTOR_STATE']),
+  action: z.enum(['CALL_NEXT', 'MARK_DONE', 'SKIP', 'CANCEL', 'RECALL', 'DOCTOR_STATE']),
   tokenId: z.string().optional(),
   doctorId: z.string().optional(),
   shift: z.enum(['Morning', 'Evening']).optional(),
-  doctorState: z.enum(['in', 'away']).optional(),
+  doctorState: z.enum(['in', 'break', 'paused', 'away', 'out']).optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -30,7 +41,21 @@ export async function GET(req: NextRequest) {
 
     const clinic = await db.clinic.findUniqueOrThrow({
       where: { id: clinicId },
-      select: { id: true, slug: true, name: true, timezone: true, countryCode: true, dailyTokenCap: true },
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        tagline: true,
+        address: true,
+        logoUrl: true,
+        brandColor: true,
+        upiId: true,
+        opdHours: true,
+        shiftTimings: true,
+        timezone: true,
+        countryCode: true,
+        dailyTokenCap: true,
+      },
     });
     const dateKey = todayKey(clinic.timezone);
 
@@ -40,8 +65,30 @@ export async function GET(req: NextRequest) {
         where: { clinicId, dateKey, shift, ...(doctorId ? { doctorId } : {}) },
         orderBy: { tokenNumber: 'asc' },
         include: {
-          patient: { select: { id: true, mrn: true, name: true, phone: true, preferredLang: true } },
-          doctor: { select: { id: true, name: true, specialty: true, defaultMins: true } },
+          patient: {
+            select: {
+              id: true,
+              mrn: true,
+              name: true,
+              phone: true,
+              preferredLang: true,
+              gender: true,
+              age: true,
+            },
+          },
+          doctor: {
+            select: { id: true, name: true, specialty: true, defaultMins: true, consultationFee: true },
+          },
+          invoice: {
+            select: {
+              id: true,
+              invoiceNo: true,
+              status: true,
+              paymentMethod: true,
+              total: true,
+              source: true,
+            },
+          },
         },
       }),
     ]);
@@ -62,13 +109,51 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
     }
 
+    const d = parsed.data;
     const result = await allocateTokenTx({
       clinicId,
-      ...parsed.data,
+      doctorId: d.doctorId,
+      patientName: d.patientName,
+      patientPhone: d.patientPhone,
+      preferredLang: d.preferredLang,
+      gender: d.gender,
+      age: d.age ?? null,
+      bloodGroup: d.bloodGroup,
+      allergies: d.allergies,
+      notes: d.notes,
+      shift: d.shift,
       source: 'DESK',
+      createInvoice: true,
+      paymentMethod: d.paymentMethod ?? 'CASH',
+      paymentStatus: d.paymentStatus ?? 'PAID',
+      discount: d.discount ?? 0,
     });
 
-    return NextResponse.json(result, { status: 201 });
+    let invoicePdfBase64: string | null = null;
+    if ((process.env.WHATSAPP_WEBHOOK_URL || process.env.EVOLUTION_API_URL) && result.invoice?.id) {
+      const pdf = await generateInvoicePdfById(result.invoice.id, clinicId).catch(() => null);
+      if (pdf) invoicePdfBase64 = pdf.buffer.toString('base64');
+    }
+
+    const whatsapp = await dispatchWhatsAppBookingConfirmation({
+      clinicName: result.clinic.name,
+      clinicSlug: result.clinic.slug,
+      countryCode: result.clinic.countryCode,
+      patientName: result.token.patient.name,
+      patientPhone: result.token.patient.phone,
+      doctorName: result.token.doctor.name,
+      tokenNumber: result.token.tokenNumber,
+      shift: result.token.shift,
+      dateKey: result.dateKey,
+      invoiceId: result.invoice?.id,
+      invoiceNo: result.invoice?.invoiceNo,
+      invoicePdfBase64,
+      amountPaid: result.invoice?.total,
+      paymentMethod: result.invoice?.paymentMethod ?? result.invoice?.status,
+      baseUrl: req.nextUrl.origin,
+    });
+
+    return NextResponse.json({ ...result, whatsapp }, { status: 201 });
   } catch (err) {
     return apiError(err);
   }
@@ -118,27 +203,39 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ serving: result });
     }
 
-    if (d.tokenId) {
-      const statusMap = {
-        MARK_DONE: 'DONE',
-        SKIP: 'SKIPPED',
-        CANCEL: 'CANCELLED',
-      } as const;
-      const nextStatus = statusMap[d.action as keyof typeof statusMap];
-      if (!nextStatus) {
-        return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
-      }
+    if (d.action === 'MARK_DONE' && d.tokenId) {
       const updated = await db.queueToken.updateMany({
         where: { id: d.tokenId, clinicId },
-        data: {
-          status: nextStatus,
-          ...(nextStatus === 'DONE' ? { doneAt: new Date() } : {}),
-        },
+        data: { status: 'DONE', doneAt: new Date() },
       });
       return NextResponse.json({ updated });
     }
 
-    return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+    if (d.action === 'SKIP' && d.tokenId) {
+      const updated = await db.queueToken.updateMany({
+        where: { id: d.tokenId, clinicId },
+        data: { status: 'SKIPPED' },
+      });
+      return NextResponse.json({ updated });
+    }
+
+    if (d.action === 'RECALL' && d.tokenId) {
+      const updated = await db.queueToken.updateMany({
+        where: { id: d.tokenId, clinicId },
+        data: { status: 'WAITING' },
+      });
+      return NextResponse.json({ updated });
+    }
+
+    if (d.action === 'CANCEL' && d.tokenId) {
+      const updated = await db.queueToken.updateMany({
+        where: { id: d.tokenId, clinicId },
+        data: { status: 'CANCELLED' },
+      });
+      return NextResponse.json({ updated });
+    }
+
+    return NextResponse.json({ error: 'Invalid queue action' }, { status: 400 });
   } catch (err) {
     return apiError(err);
   }

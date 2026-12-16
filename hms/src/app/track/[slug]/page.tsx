@@ -11,7 +11,7 @@ import { Card } from '@/components/ui/card';
 import { padToken } from '@/lib/domain';
 
 interface PublicQueueData {
-  clinic: { slug: string; name: string; phone: string; opdHours: string };
+  clinic: { slug: string; name: string; phone: string; opdHours: string; logoUrl?: string; brandColor?: string };
   doctors: Array<{ id: string; name: string; specialty: string; doctorState: string }>;
   activeDoctor: { id: string; name: string; specialty: string; doctorState: string } | null;
   dateKey: string;
@@ -25,13 +25,16 @@ interface PublicQueueData {
 export default function PublicTrackPage() {
   const { slug } = useParams<{ slug: string }>();
   const search = useSearchParams();
-  const myToken = Number(search.get('t') || 0);
+  const myToken = Number(search.get('token') || search.get('t') || 0);
   const dt = search.get('dt') || '';
+  const shift = search.get('shift') || 'Morning';
 
   const { data, isLoading, error } = useQuery<PublicQueueData>({
-    queryKey: ['public-queue', slug, dt],
+    queryKey: ['public-queue', slug, dt, shift],
     queryFn: async () => {
-      const res = await fetch(`/api/public/queue?slug=${encodeURIComponent(slug)}&dt=${encodeURIComponent(dt)}`);
+      const res = await fetch(
+        `/api/public/queue?slug=${encodeURIComponent(slug)}&dt=${encodeURIComponent(dt)}&shift=${encodeURIComponent(shift)}`
+      );
       if (!res.ok) throw new Error('Queue unavailable');
       return res.json();
     },
@@ -57,11 +60,20 @@ export default function PublicTrackPage() {
     <div className="min-h-screen bg-[#f6f5f4] px-4 py-10">
       <div className="mx-auto max-w-xl space-y-5">
         <div className="flex items-center justify-between">
-          <div>
-            <p className="text-[13px] text-[#757575]">{data.clinic.opdHours}</p>
-            <h1 className="text-[28px] font-bold tracking-[-0.02em] text-[#000000]">
-              {data.clinic.name}
-            </h1>
+          <div className="flex items-center gap-3">
+            {data.clinic.logoUrl ? (
+              <img
+                src={data.clinic.logoUrl}
+                alt={data.clinic.name}
+                className="h-11 w-11 rounded-xl border border-black/[0.08] object-contain bg-white p-0.5"
+              />
+            ) : null}
+            <div>
+              <p className="text-[13px] text-[#757575]">{data.clinic.opdHours}</p>
+              <h1 className="text-[28px] font-bold tracking-[-0.02em] text-[#000000]">
+                {data.clinic.name}
+              </h1>
+            </div>
           </div>
           <Link href={`/book/${slug}`}>
             <Button size="sm">Book Token</Button>
@@ -86,12 +98,37 @@ export default function PublicTrackPage() {
         </Card>
 
         {myToken > 0 && (
-          <Card surface="white" className="flex items-center justify-between">
+          <Card
+            surface="white"
+            className={`flex items-center justify-between ${
+              data.servingToken === myToken
+                ? 'border-2 border-[#0f766e] bg-[#f0fdf4]'
+                : data.servingToken && myToken - data.servingToken === 1
+                ? 'border-2 border-[#d97706] bg-[#fffbeb]'
+                : ''
+            }`}
+          >
             <div>
-              <p className="text-[13px] text-[#757575]">Your Token</p>
+              <p className="text-[13px] text-[#757575]">Your Token · {shift} Shift</p>
               <p className="text-[28px] font-bold text-[#0075de] tabular-nums">#{padToken(myToken)}</p>
             </div>
-            <Badge variant="blue">{data.dateKey}</Badge>
+            <Badge
+              variant={
+                data.servingToken === myToken
+                  ? 'success'
+                  : data.servingToken && myToken - data.servingToken === 1
+                  ? 'marigold'
+                  : 'blue'
+              }
+            >
+              {data.servingToken === myToken
+                ? 'Your Turn Now — Please Proceed'
+                : data.servingToken && myToken - data.servingToken === 1
+                ? 'You Are Next'
+                : data.servingToken && myToken > data.servingToken
+                ? `${myToken - data.servingToken} ahead`
+                : data.dateKey}
+            </Badge>
           </Card>
         )}
 

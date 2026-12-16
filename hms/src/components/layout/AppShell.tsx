@@ -9,11 +9,9 @@ import {
   Activity,
   Command as CommandIcon,
   CreditCard,
-  FlaskConical,
   LayoutGrid,
   LogOut,
   Menu,
-  Pill,
   Settings,
   Shield,
   Stethoscope,
@@ -28,19 +26,17 @@ import { cn } from '@/lib/utils';
 
 interface MeResponse {
   user: { name: string; email: string; role: string; clinicId: string | null; clinicSlug: string | null };
-  clinic: { name: string; slug: string; plan: string } | null;
+  clinic: { name: string; slug: string; plan: string; logoUrl?: string; brandColor?: string } | null;
   permissions: Array<{ moduleKey: string; canRead: boolean }>;
 }
 
 const NAV_LINKS = [
   { href: '/app/dashboard', label: 'Workspace', moduleKey: null, icon: LayoutGrid },
-  { href: '/app/desk', label: 'Queue', moduleKey: 'OPD_QUEUE', icon: Activity },
-  { href: '/app/doctor', label: 'Doctor', moduleKey: 'EMR_CONSULTATION', icon: Stethoscope },
+  { href: '/app/desk', label: 'Queue Desk', moduleKey: 'OPD_QUEUE', icon: Activity },
+  { href: '/app/doctor', label: 'Doctor OPD', moduleKey: 'OPD_QUEUE', icon: Stethoscope },
   { href: '/app/patients', label: 'Patients', moduleKey: 'PATIENT_MASTER', icon: Users },
-  { href: '/app/lab', label: 'Lab', moduleKey: 'LAB_LIS', icon: FlaskConical },
-  { href: '/app/pharmacy', label: 'Pharmacy', moduleKey: 'PHARMACY', icon: Pill },
   { href: '/app/billing', label: 'Billing', moduleKey: 'OPD_BILLING', icon: CreditCard },
-  { href: '/app/settings', label: 'Settings', moduleKey: null, icon: Settings },
+  { href: '/app/settings', label: 'Settings', moduleKey: 'SETTINGS', icon: Settings },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -79,9 +75,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Button>
             <Link
               href={isSuperAdmin ? '/superadmin' : '/app/dashboard'}
-              className="text-[15px] font-semibold tracking-[-0.015em] text-[#000000]"
+              className="flex items-center gap-2.5 text-[15px] font-semibold tracking-[-0.015em] text-[#000000]"
             >
-              {data?.clinic?.name ?? 'QueueFlow HMS'}
+              {data?.clinic?.logoUrl ? (
+                <img
+                  src={data.clinic.logoUrl}
+                  alt={data.clinic.name}
+                  className="h-8 w-8 rounded-lg object-contain border border-black/[0.08] bg-white p-0.5"
+                />
+              ) : null}
+              <span>{data?.clinic?.name ?? 'QueueFlow OPD'}</span>
             </Link>
 
             <nav className="hidden items-center gap-1 md:flex">

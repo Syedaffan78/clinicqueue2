@@ -15,14 +15,22 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 interface BillingResponse {
-  clinic: { upiId: string; name: string; countryCode: string };
+  clinic: {
+    upiId: string;
+    name: string;
+    countryCode: string;
+    logoUrl?: string;
+    brandColor?: string;
+  };
   invoices: Array<{
     id: string;
     invoiceNo: string;
     total: number;
     status: 'UNPAID' | 'PARTIAL' | 'PAID';
     paymentMethod: string | null;
+    source?: string;
     patient: { name: string; phone: string; mrn: string };
+    queueToken?: { tokenNumber: number; shift: string } | null;
   }>;
 }
 
@@ -128,7 +136,13 @@ export default function BillingPage() {
                   )}`;
                   return (
                     <TableRow key={inv.id}>
-                      <TableCell className="font-semibold tabular-nums">{inv.invoiceNo}</TableCell>
+                      <TableCell>
+                        <div className="font-semibold tabular-nums">{inv.invoiceNo}</div>
+                        <div className="text-[11px] text-[#757575]">
+                          {inv.source === 'QR' ? 'Online' : 'Offline Desk'}
+                          {inv.queueToken ? ` · Token #${String(inv.queueToken.tokenNumber).padStart(3, '0')}` : ''}
+                        </div>
+                      </TableCell>
                       <TableCell>
                         <div className="font-medium">{inv.patient.name}</div>
                         <div className="text-[12px] text-[#757575] tabular-nums">{inv.patient.mrn}</div>

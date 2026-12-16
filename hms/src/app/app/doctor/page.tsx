@@ -2,219 +2,217 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Plus, Stethoscope, Trash2 } from 'lucide-react';
+import { CheckCircle2, Play, Stethoscope } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { AnimatedIcon } from '@/components/ui/animated-icon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Input, Textarea } from '@/components/ui/input';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { padToken } from '@/lib/domain';
 
-interface RxItem {
-  drug: string;
-  dosage: string;
-  frequency: string;
-  duration: string;
-  instructions: string;
+interface DoctorQueueResponse {
+  dateKey: string;
+  shift: string;
+  doctors: Array<{ id: string; name: string; specialty: string; doctorState: string }>;
+  tokens: Array<{
+    id: string;
+    tokenNumber: number;
+    status: string;
+    doctorId: string;
+    notes?: string;
+    patient: { id: string; mrn: string; name: string; phone: string; age?: number | null; gender?: string };
+  }>;
 }
 
-const COMMON_LABS = ['CBC + ESR', 'Lipid Profile', 'HbA1c', 'LFT', 'Chest X-Ray'];
+const DOC_STATES = [
+  { value: 'in', label: 'In OPD' },
+  { value: 'break', label: 'Break' },
+  { value: 'paused', label: 'Paused' },
+  { value: 'out', label: 'Out' },
+] as const;
 
-export default function DoctorConsolePage() {
+export default function DoctorOpdConsolePage() {
   const qc = useQueryClient();
-  const [bp, setBp] = useState('120/80');
-  const [temp, setTemp] = useState('98.6 F');
-  const [spo2, setSpo2] = useState('99%');
-  const [chiefComplaint, setChiefComplaint] = useState('');
-  const [diagnosis, setDiagnosis] = useState('');
-  const [soapNotes, setSoapNotes] = useState('');
-  const [labTests, setLabTests] = useState<string[]>([]);
-  const [fee, setFee] = useState(500);
-  const [rx, setRx] = useState<RxItem[]>([
-    { drug: 'Tab. Paracetamol 650mg', dosage: '650mg', frequency: '1-0-1', duration: '3 days', instructions: 'After food' },
-  ]);
+  const [shift, setShift] = useState<'Morning' | 'Evening'>('Morning');
 
-  const { data } = useQuery<{
-    tokens: Array<{
-      id: string;
-      tokenNumber: number;
-      status: string;
-      doctorId: string;
-      patient: { id: string; mrn: string; name: string };
-    }>;
-  }>({
-    queryKey: ['queue', 'Morning'],
-    queryFn: async () => (await fetch('/api/queue?shift=Morning')).json(),
+  const { data } = useQuery<DoctorQueueResponse>({
+    queryKey: ['queue', shift],
+    queryFn: async () => (await fetch(`/api/queue?shift=${shift}`)).json(),
     refetchInterval: 3000,
   });
 
-  const serving = (data?.tokens ?? []).find((t) => t.status === 'SERVING') ?? (data?.tokens ?? []).find((t) => t.status === 'WAITING');
+  const doctor = data?.doctors?.[0];
+  const tokens = (data?.tokens ?? []).filter((t) => !doctor || t.doctorId === doctor.id);
+  const serving = tokens.find((t) => t.status === 'SERVING');
+  const waiting = tokens.filter((t) => t.status === 'WAITING');
 
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      if (!serving) throw new Error('No active patient');
-      const res = await fetch('/api/encounters', {
-        method: 'POST',
+  const actionMutation = useMutation({
+    mutationFn: async (payload: Record<string, unknown>) => {
+      const res = await fetch('/api/queue', {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          patientId: serving.patient.id,
-          doctorId: serving.doctorId,
-          queueTokenId: serving.id,
-          vitals: { bp, temp, spo2 },
-          chiefComplaint,
-          diagnosis,
-          soapNotes,
-          prescriptionItems: rx.filter((r) => r.drug.trim()),
-          labTests,
-          consultationFee: fee,
-          completeToken: true,
-        }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error(await res.text());
       return res.json();
     },
-    onSuccess: () => {
-      setChiefComplaint('');
-      setDiagnosis('');
-      setSoapNotes('');
-      setLabTests([]);
-      qc.invalidateQueries({ queryKey: ['queue'] });
-    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['queue'] }),
   });
 
   return (
     <AppShell>
-      <div className="space-y-8 py-4">
+      <div className="space-y-6 py-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-[14px] text-[#707070]">1-Click Consultation · Auto-creates Rx, Lab, Pharmacy &amp; Bill</p>
-            <h1 className="text-[36px] font-semibold tracking-[-0.02em] text-[#1d1d1f]">Doctor Console</h1>
+            <p className="text-[14px] text-[#707070]">
+              {data?.dateKey ?? 'Today'} · {shift} Shift · Doctor OPD Queue
+            </p>
+            <h1 className="text-[32px] font-semibold tracking-[-0.02em] text-[#1d1d1f]">
+              {doctor ? doctor.name : 'Doctor OPD'}
+            </h1>
           </div>
-          {serving && (
-            <Badge variant="blue" className="px-4 py-1.5 text-[14px]">
-              <AnimatedIcon icon={Stethoscope} motion="pulse" className="h-4 w-4" />
-              Token #{padToken(serving.tokenNumber)} · {serving.patient.name} ({serving.patient.mrn})
-            </Badge>
-          )}
-        </div>
 
-        {!serving ? (
-          <Card surface="white">
-            <EmptyState
-              icon={Stethoscope}
-              title="There are no patients waiting for consultation right now"
-              description="Once Reception issues a token or a patient checks in via QR, click Call Next to begin their consultation."
-            />
-          </Card>
-        ) : (
-          <div className="grid gap-6 lg:grid-cols-12">
-            <Card surface="white" className="space-y-4 lg:col-span-5">
-              <h2 className="text-[18px] font-semibold">Vitals &amp; Clinical Notes</h2>
-              <div className="grid grid-cols-3 gap-2">
-                <Input value={bp} onChange={(e) => setBp(e.target.value)} placeholder="BP" />
-                <Input value={temp} onChange={(e) => setTemp(e.target.value)} placeholder="Temp" />
-                <Input value={spo2} onChange={(e) => setSpo2(e.target.value)} placeholder="SpO2" />
-              </div>
-              <Input placeholder="Chief Complaint" value={chiefComplaint} onChange={(e) => setChiefComplaint(e.target.value)} />
-              <Input placeholder="Primary Diagnosis" value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} />
-              <Textarea rows={3} placeholder="SOAP Notes…" value={soapNotes} onChange={(e) => setSoapNotes(e.target.value)} />
-
-              <div>
-                <p className="mb-2 text-[12px] font-medium uppercase tracking-wider text-[#707070]">Order Labs (Optional)</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {COMMON_LABS.map((t) => {
-                    const active = labTests.includes(t);
-                    return (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => setLabTests(active ? labTests.filter((x) => x !== t) : [...labTests, t])}
-                        className={`rounded-[999px] px-3 py-1 text-[12px] cursor-pointer ${
-                          active ? 'bg-[#1d1d1f] text-white' : 'bg-[#f5f5f7] text-[#474747]'
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </Card>
-
-            <Card surface="white" className="space-y-4 lg:col-span-7">
-              <div className="flex items-center justify-between">
-                <h2 className="text-[18px] font-semibold">e-Prescription</h2>
-                <Button
-                  variant="subtle"
-                  size="sm"
-                  onClick={() =>
-                    setRx([...rx, { drug: '', dosage: '', frequency: '1-0-1', duration: '5 days', instructions: 'After food' }])
-                  }
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex rounded-[10px] border border-black/[0.08] bg-white p-1">
+              {(['Morning', 'Evening'] as const).map((s) => (
+                <button
+                  key={s}
+                  onClick={() => setShift(s)}
+                  className={`rounded-[7px] px-3 py-1.5 text-[13px] font-medium transition ${
+                    shift === s ? 'bg-[#0075de] text-white' : 'text-[#615d59]'
+                  }`}
                 >
-                  <AnimatedIcon icon={Plus} className="h-3.5 w-3.5" />
-                  Add
-                </Button>
-              </div>
+                  {s}
+                </button>
+              ))}
+            </div>
 
-              <div className="space-y-2.5">
-                {rx.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-12 items-center gap-2">
-                    <Input
-                      className="col-span-5"
-                      placeholder="Medicine"
-                      value={item.drug}
-                      onChange={(e) => {
-                        const copy = [...rx];
-                        copy[idx].drug = e.target.value;
-                        setRx(copy);
-                      }}
-                    />
-                    <Input
-                      className="col-span-3"
-                      placeholder="1-0-1"
-                      value={item.frequency}
-                      onChange={(e) => {
-                        const copy = [...rx];
-                        copy[idx].frequency = e.target.value;
-                        setRx(copy);
-                      }}
-                    />
-                    <Input
-                      className="col-span-3"
-                      placeholder="5 days"
-                      value={item.duration}
-                      onChange={(e) => {
-                        const copy = [...rx];
-                        copy[idx].duration = e.target.value;
-                        setRx(copy);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setRx(rx.filter((_, i) => i !== idx))}
-                      className="col-span-1 flex h-10 items-center justify-center rounded-full text-[#707070] hover:bg-[#e8e8ed]"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
+            {doctor && (
+              <div className="flex items-center gap-1 rounded-[10px] border border-black/[0.08] bg-white p-1">
+                {DOC_STATES.map((st) => (
+                  <button
+                    key={st.value}
+                    onClick={() =>
+                      actionMutation.mutate({
+                        action: 'DOCTOR_STATE',
+                        doctorId: doctor.id,
+                        doctorState: st.value,
+                      })
+                    }
+                    className={`rounded-[6px] px-2.5 py-1 text-[12px] font-medium transition ${
+                      doctor.doctorState === st.value
+                        ? 'bg-[#111111] text-white'
+                        : 'text-[#615d59] hover:bg-[#f6f5f4]'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
                 ))}
               </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#d6d6d6]/40 pt-4">
-                <div className="flex items-center gap-2">
-                  <span className="text-[14px] text-[#707070]">OPD Fee (₹)</span>
-                  <Input type="number" className="w-28 tabular-nums" value={fee} onChange={(e) => setFee(Number(e.target.value) || 0)} />
-                </div>
-                <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}>
-                  <AnimatedIcon icon={Check} className="h-4 w-4" />
-                  {saveMutation.isPending ? 'Saving…' : 'Complete Visit'}
-                </Button>
-              </div>
-            </Card>
+            )}
           </div>
-        )}
+        </div>
+
+        <Card surface="white" className="flex flex-wrap items-center justify-between gap-4">
+          {serving ? (
+            <div>
+              <span className="text-[12px] font-semibold uppercase tracking-wider text-[#0075de]">
+                Currently Inside
+              </span>
+              <div className="mt-1 flex items-baseline gap-3">
+                <span className="text-[36px] font-bold tabular-nums text-[#111111]">
+                  #{padToken(serving.tokenNumber)}
+                </span>
+                <span className="text-[18px] font-semibold">{serving.patient.name}</span>
+                <span className="text-[13px] text-[#707070]">
+                  {serving.patient.mrn}
+                  {serving.patient.age ? ` · ${serving.patient.age}y` : ''}
+                  {serving.patient.gender ? ` · ${serving.patient.gender}` : ''}
+                </span>
+              </div>
+              {serving.notes ? (
+                <p className="mt-1 text-[13px] text-[#615d59]">Note: {serving.notes}</p>
+              ) : null}
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 text-[#707070]">
+              <AnimatedIcon icon={Stethoscope} className="h-5 w-5" />
+              <span>No patient currently inside. {waiting.length} waiting in queue.</span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2">
+            {serving && (
+              <Button
+                variant="subtle"
+                onClick={() => actionMutation.mutate({ action: 'MARK_DONE', tokenId: serving.id })}
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                Complete Current
+              </Button>
+            )}
+            {doctor && (
+              <Button
+                disabled={waiting.length === 0 || actionMutation.isPending}
+                onClick={() => actionMutation.mutate({ action: 'CALL_NEXT', doctorId: doctor.id, shift })}
+              >
+                <Play className="h-4 w-4" />
+                {serving ? `Done & Call Next (${waiting.length})` : `Call Next (${waiting.length})`}
+              </Button>
+            )}
+          </div>
+        </Card>
+
+        <Card surface="white">
+          <h2 className="mb-3 text-[16px] font-semibold">Waiting &amp; Completed Today</h2>
+          {tokens.length === 0 ? (
+            <EmptyState
+              icon={Stethoscope}
+              title="No OPD tokens for this shift yet"
+              description="Tokens booked at reception or online will appear here in real time."
+            />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Token</TableHead>
+                  <TableHead>Patient</TableHead>
+                  <TableHead>Details</TableHead>
+                  <TableHead>Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {tokens.map((t) => (
+                  <TableRow key={t.id}>
+                    <TableCell className="font-mono font-semibold tabular-nums">
+                      #{padToken(t.tokenNumber)}
+                    </TableCell>
+                    <TableCell className="font-medium">{t.patient.name}</TableCell>
+                    <TableCell className="text-[12px] text-[#707070]">
+                      {t.patient.mrn} · {t.patient.phone}
+                      {t.notes ? ` · ${t.notes}` : ''}
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={
+                          t.status === 'SERVING'
+                            ? 'blue'
+                            : t.status === 'DONE'
+                            ? 'success'
+                            : 'neutral'
+                        }
+                      >
+                        {t.status}
+                      </Badge>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </Card>
       </div>
     </AppShell>
   );

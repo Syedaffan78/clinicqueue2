@@ -20,7 +20,7 @@ interface PatientRow {
   name: string;
   phone: string;
   preferredLang: string;
-  _count: { encounters: number; queueTokens: number; invoices: number };
+  _count: { queueTokens: number; invoices: number };
 }
 
 export default function PatientsPage() {
@@ -129,7 +129,7 @@ export default function PatientsPage() {
                     <TableCell className="text-right">
                       <div className="inline-flex gap-1.5">
                         <Badge variant="neutral">{p._count.queueTokens} visits</Badge>
-                        <Badge variant="blue">{p._count.encounters} EMR</Badge>
+                        <Badge variant="blue">{p._count.queueTokens} Visits</Badge>
                         <Badge variant="neutral">{p._count.invoices} bills</Badge>
                       </div>
                     </TableCell>

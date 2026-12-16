@@ -22,12 +22,9 @@ enum ClinicStatus {
 enum ModuleKey {
   OPD_QUEUE
   PATIENT_MASTER
-  EMR_CONSULTATION
   OPD_BILLING
   WHATSAPP_QR
-  LAB_LIS
-  PHARMACY
-  IPD_WARDS
+  SETTINGS
 }
 
 enum UserRole {
@@ -35,8 +32,6 @@ enum UserRole {
   CLINIC_ADMIN
   DOCTOR
   RECEPTIONIST
-  PHARMACIST
-  LAB_TECH
 }
 
 enum TokenStatus {
@@ -65,25 +60,19 @@ enum PaymentMethod {
   CARD
 }
 
-enum LabOrderStatus {
-  ORDERED
-  SAMPLE_COLLECTED
-  COMPLETED
-}
-
-enum DispenseStatus {
-  PENDING
-  DISPENSED
-}
-
 model Clinic {
   id            String       @id @default(cuid())
   slug          String       @unique
   name          String
   phone         String       @default("")
+  address       String       @default("")
+  tagline       String       @default("")
+  logoUrl       String       @default("")
+  brandColor    String       @default("#0075de")
   countryCode   String       @default("91")
   timezone      String       @default("Asia/Kolkata")
   opdHours      String       @default("9:30 AM - 1:30 PM · 5:30 PM - 8:30 PM")
+  shiftTimings  Json         @default("{\"Morning\":{\"start\":\"09:30\",\"end\":\"13:30\",\"enabled\":true},\"Evening\":{\"start\":\"17:30\",\"end\":\"20:30\",\"enabled\":true}}")
   upiId         String       @default("")
   plan          PlanTier     @default(BASIC)
   status        ClinicStatus @default(ACTIVE)
@@ -101,12 +90,7 @@ model Clinic {
   doctors         Doctor[]
   patients        Patient[]
   queueTokens     QueueToken[]
-  encounters      Encounter[]
-  prescriptions   Prescription[]
   invoices        Invoice[]
-  labOrders       LabOrder[]
-  medications     Medication[]
-  dispenses       PharmacyDispense[]
   auditLogs       AuditLog[]
 }
 
@@ -134,9 +118,10 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  clinic    Clinic?    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  doctor    Doctor?
-  auditLogs AuditLog[]
+  clinic          Clinic?          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  doctor          Doctor?
+  userPermissions UserPermission[]
+  auditLogs       AuditLog[]
 
   @@index([clinicId])
 }
@@ -157,23 +142,37 @@ model RolePermission {
   @@index([clinicId, role])
 }
 
+model UserPermission {
+  id        String    @id @default(cuid())
+  userId    String
+  moduleKey ModuleKey
+  canRead   Boolean   @default(true)
+  canCreate Boolean   @default(false)
+  canUpdate Boolean   @default(false)
+  canDelete Boolean   @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, moduleKey])
+  @@index([userId])
+}
+
 model Doctor {
-  id          String   @id @default(cuid())
-  clinicId    String
-  userId      String?  @unique
-  name        String
-  specialty   String   @default("General Physician")
-  defaultMins Int      @default(10)
-  shifts      String[] @default(["Morning", "Evening"])
-  doctorState String   @default("in")
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
+  id              String   @id @default(cuid())
+  clinicId        String
+  userId          String?  @unique
+  name            String
+  specialty       String   @default("General Physician")
+  consultationFee Int      @default(500)
+  defaultMins     Int      @default(10)
+  shifts          String[] @default(["Morning", "Evening"])
+  doctorState     String   @default("in")
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
 
   clinic      Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
   user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
   queueTokens QueueToken[]
-  encounters  Encounter[]
-  labOrders   LabOrder[]
 
   @@index([clinicId])
 }
@@ -192,12 +191,9 @@ model Patient {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  clinic      Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinic      Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
   queueTokens QueueToken[]
-  encounters  Encounter[]
   invoices    Invoice[]
-  labOrders   LabOrder[]
-  dispenses   PharmacyDispense[]
 
   @@unique([clinicId, phone])
   @@unique([clinicId, mrn])
@@ -214,66 +210,26 @@ model QueueToken {
   tokenNumber Int
   status      TokenStatus @default(WAITING)
   source      TokenSource @default(DESK)
+  notes       String      @default("")
   calledAt    DateTime?
   doneAt      DateTime?
   createdAt   DateTime    @default(now())
 
-  clinic    Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  doctor    Doctor     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
-  patient   Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  encounter Encounter?
+  clinic  Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  doctor  Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  patient Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  invoice Invoice?
 
   @@unique([clinicId, doctorId, dateKey, shift, tokenNumber])
   @@index([clinicId, dateKey, status])
   @@index([clinicId, doctorId, dateKey, shift])
 }
 
-model Encounter {
-  id             String    @id @default(cuid())
-  clinicId       String
-  patientId      String
-  doctorId       String
-  queueTokenId   String?   @unique
-  vitals         Json      @default("{}")
-  chiefComplaint String    @default("")
-  diagnosis      String    @default("")
-  soapNotes      String    @default("")
-  followUpDate   DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-
-  clinic       Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  patient      Patient       @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  doctor       Doctor        @relation(fields: [doctorId], references: [id], onDelete: Cascade)
-  queueToken   QueueToken?   @relation(fields: [queueTokenId], references: [id], onDelete: SetNull)
-  prescription Prescription?
-  invoice      Invoice?
-  labOrders    LabOrder[]
-
-  @@index([clinicId, patientId])
-  @@index([clinicId, doctorId])
-}
-
-model Prescription {
-  id          String   @id @default(cuid())
-  clinicId    String
-  encounterId String   @unique
-  items       Json     @default("[]")
-  notes       String   @default("")
-  createdAt   DateTime @default(now())
-
-  clinic    Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  encounter Encounter          @relation(fields: [encounterId], references: [id], onDelete: Cascade)
-  dispense  PharmacyDispense?
-
-  @@index([clinicId])
-}
-
 model Invoice {
   id            String         @id @default(cuid())
   clinicId      String
   patientId     String
-  encounterId   String?        @unique
+  queueTokenId  String?        @unique
   invoiceNo     String
   items         Json           @default("[]")
   subtotal      Int            @default(0)
@@ -281,12 +237,14 @@ model Invoice {
   total         Int            @default(0)
   status        InvoiceStatus  @default(UNPAID)
   paymentMethod PaymentMethod?
+  paymentRef    String         @default("")
+  source        TokenSource    @default(DESK)
   paidAt        DateTime?
   createdAt     DateTime       @default(now())
 
-  clinic    Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  patient   Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  encounter Encounter? @relation(fields: [encounterId], references: [id], onDelete: SetNull)
+  clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient    Patient     @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  queueToken QueueToken? @relation(fields: [queueTokenId], references: [id], onDelete: SetNull)
 
   @@unique([clinicId, invoiceNo])
   @@index([clinicId, status])
@@ -306,58 +264,4 @@ model AuditLog {
   user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([clinicId, createdAt])
-}
-
-model LabOrder {
-  id            String         @id @default(cuid())
-  clinicId      String
-  patientId     String
-  doctorId      String
-  encounterId   String?
-  testName      String
-  status        LabOrderStatus @default(ORDERED)
-  resultSummary String         @default("")
-  fee           Int            @default(350)
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-
-  clinic    Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  patient   Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  doctor    Doctor     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
-  encounter Encounter? @relation(fields: [encounterId], references: [id], onDelete: SetNull)
-
-  @@index([clinicId, status])
-}
-
-model Medication {
-  id        String   @id @default(cuid())
-  clinicId  String
-  name      String
-  sku       String
-  stockQty  Int      @default(100)
-  unitPrice Int      @default(25)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-
-  @@unique([clinicId, sku])
-  @@index([clinicId])
-}
-
-model PharmacyDispense {
-  id             String         @id @default(cuid())
-  clinicId       String
-  prescriptionId String         @unique
-  patientId      String
-  status         DispenseStatus @default(PENDING)
-  totalAmount    Int            @default(0)
-  dispensedAt    DateTime?
-  createdAt      DateTime       @default(now())
-
-  clinic       Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
-  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
-
-  @@index([clinicId, status])
 }

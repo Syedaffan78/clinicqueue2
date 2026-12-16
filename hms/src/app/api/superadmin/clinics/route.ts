@@ -1,21 +1,59 @@
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { ModuleKey, PlanTier } from '@prisma/client';
+import { ModuleKey, PlanTier, Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
-import { buildDefaultRolePermissions, MODULE_CATALOG, PLAN_ENTITLEMENTS } from '@/lib/domain';
+import {
+  buildDefaultRolePermissions,
+  DEFAULT_SHIFT_TIMINGS,
+  formatOpdHoursFromShifts,
+  MODULE_CATALOG,
+  PLAN_ENTITLEMENTS,
+} from '@/lib/domain';
 import { requireSuperAdmin } from '@/lib/guard';
 import { apiError } from '@/lib/http';
+
+const permissionItemSchema = z.object({
+  moduleKey: z.nativeEnum(ModuleKey),
+  canRead: z.boolean(),
+  canCreate: z.boolean(),
+  canUpdate: z.boolean(),
+  canDelete: z.boolean(),
+});
+
+const receptionistInputSchema = z.object({
+  name: z.string().min(2).max(80),
+  email: z.string().email(),
+  password: z.string().min(6),
+  permissions: z.array(permissionItemSchema).optional(),
+});
 
 const createClinicSchema = z.object({
   name: z.string().min(2).max(80),
   slug: z.string().min(2).max(40).regex(/^[a-z0-9-]+$/),
   plan: z.nativeEnum(PlanTier),
-  adminEmail: z.string().email(),
-  adminPassword: z.string().min(6),
-  doctorName: z.string().min(2).max(80),
   phone: z.string().optional(),
+  address: z.string().optional(),
+  tagline: z.string().optional(),
+  logoUrl: z.string().optional(),
+  brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   upiId: z.string().optional(),
+  enabledModules: z.array(z.nativeEnum(ModuleKey)).optional(),
+  shiftTimings: z
+    .object({
+      Morning: z.object({ start: z.string(), end: z.string(), enabled: z.boolean() }),
+      Evening: z.object({ start: z.string(), end: z.string(), enabled: z.boolean() }),
+    })
+    .optional(),
+  adminEmail: z.string().email().optional(),
+  adminPassword: z.string().min(6).optional(),
+  doctorName: z.string().min(2).max(80),
+  doctorSpecialty: z.string().min(2).max(80).optional(),
+  doctorFee: z.number().int().min(0).max(50000).optional(),
+  doctorDefaultMins: z.number().int().min(2).max(60).optional(),
+  doctorEmail: z.string().email(),
+  doctorPassword: z.string().min(6),
+  receptionists: z.array(receptionistInputSchema).min(1),
 });
 
 const patchClinicSchema = z.object({
@@ -29,6 +67,30 @@ const patchClinicSchema = z.object({
       enabled: z.boolean(),
     })
     .optional(),
+  branding: z
+    .object({
+      name: z.string().min(2).max(80).optional(),
+      phone: z.string().optional(),
+      address: z.string().optional(),
+      tagline: z.string().optional(),
+      logoUrl: z.string().optional(),
+      brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+      upiId: z.string().optional(),
+    })
+    .optional(),
+  addReceptionist: receptionistInputSchema.optional(),
+  updateUserPermissions: z
+    .object({
+      userId: z.string().min(1),
+      permissions: z.array(permissionItemSchema),
+    })
+    .optional(),
+  toggleUser: z
+    .object({
+      userId: z.string().min(1),
+      isActive: z.boolean(),
+    })
+    .optional(),
 });
 
 export async function GET() {
@@ -38,7 +100,28 @@ export async function GET() {
       orderBy: { createdAt: 'desc' },
       include: {
         modules: true,
-        _count: { select: { doctors: true, patients: true, queueTokens: true, users: true } },
+        doctors: {
+          select: {
+            id: true,
+            name: true,
+            specialty: true,
+            consultationFee: true,
+            doctorState: true,
+            userId: true,
+          },
+        },
+        users: {
+          orderBy: { createdAt: 'asc' },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            isActive: true,
+            userPermissions: true,
+          },
+        },
+        _count: { select: { doctors: true, patients: true, queueTokens: true, users: true, invoices: true } },
       },
     });
     return NextResponse.json({ clinics });
@@ -57,7 +140,15 @@ export async function POST(req: NextRequest) {
 
     const d = parsed.data;
     const ent = PLAN_ENTITLEMENTS[d.plan];
-    const pwHash = await bcrypt.hash(d.adminPassword, 10);
+    const shiftTimings = d.shiftTimings ?? DEFAULT_SHIFT_TIMINGS;
+    const opdHours = formatOpdHoursFromShifts(shiftTimings);
+    const enabledSet = new Set(d.enabledModules?.length ? d.enabledModules : ent.defaultModules);
+
+    const docHash = await bcrypt.hash(d.doctorPassword, 10);
+    const recHashes = await Promise.all(
+      d.receptionists.map((r) => bcrypt.hash(r.password, 10))
+    );
+    const adminHash = d.adminPassword ? await bcrypt.hash(d.adminPassword, 10) : null;
 
     const clinic = await db.$transaction(async (tx) => {
       const created = await tx.clinic.create({
@@ -66,7 +157,13 @@ export async function POST(req: NextRequest) {
           name: d.name,
           plan: d.plan,
           phone: d.phone ?? '',
+          address: d.address ?? '',
+          tagline: d.tagline ?? '',
+          logoUrl: d.logoUrl ?? '',
+          brandColor: d.brandColor ?? '#0075de',
           upiId: d.upiId ?? '',
+          shiftTimings: shiftTimings as unknown as Prisma.InputJsonValue,
+          opdHours,
           renewsAt: new Date(Date.now() + 30 * 86_400_000),
           maxDoctors: ent.maxDoctors,
           dailyTokenCap: ent.dailyTokenCap,
@@ -77,7 +174,7 @@ export async function POST(req: NextRequest) {
         data: MODULE_CATALOG.map((m) => ({
           clinicId: created.id,
           moduleKey: m.key,
-          enabled: ent.defaultModules.includes(m.key),
+          enabled: enabledSet.has(m.key),
         })),
       });
 
@@ -85,12 +182,24 @@ export async function POST(req: NextRequest) {
         data: buildDefaultRolePermissions(created.id),
       });
 
-      await tx.user.create({
+      if (d.adminEmail && adminHash) {
+        await tx.user.create({
+          data: {
+            email: d.adminEmail.toLowerCase().trim(),
+            name: `${d.name} Admin`,
+            passwordHash: adminHash,
+            role: 'CLINIC_ADMIN',
+            clinicId: created.id,
+          },
+        });
+      }
+
+      const docUser = await tx.user.create({
         data: {
-          email: d.adminEmail.toLowerCase().trim(),
-          name: `${d.name} Admin`,
-          passwordHash: pwHash,
-          role: 'CLINIC_ADMIN',
+          email: d.doctorEmail.toLowerCase().trim(),
+          name: d.doctorName,
+          passwordHash: docHash,
+          role: 'DOCTOR',
           clinicId: created.id,
         },
       });
@@ -98,10 +207,39 @@ export async function POST(req: NextRequest) {
       await tx.doctor.create({
         data: {
           clinicId: created.id,
+          userId: docUser.id,
           name: d.doctorName,
-          specialty: 'General Physician',
+          specialty: d.doctorSpecialty ?? 'General Physician',
+          consultationFee: d.doctorFee ?? 500,
+          defaultMins: d.doctorDefaultMins ?? 10,
+          shifts: ['Morning', 'Evening'],
         },
       });
+
+      for (let i = 0; i < d.receptionists.length; i++) {
+        const rec = d.receptionists[i];
+        const recUser = await tx.user.create({
+          data: {
+            email: rec.email.toLowerCase().trim(),
+            name: rec.name,
+            passwordHash: recHashes[i],
+            role: 'RECEPTIONIST',
+            clinicId: created.id,
+          },
+        });
+        if (rec.permissions?.length) {
+          await tx.userPermission.createMany({
+            data: rec.permissions.map((p) => ({
+              userId: recUser.id,
+              moduleKey: p.moduleKey,
+              canRead: p.canRead,
+              canCreate: p.canCreate,
+              canUpdate: p.canUpdate,
+              canDelete: p.canDelete,
+            })),
+          });
+        }
+      }
 
       await tx.auditLog.create({
         data: {
@@ -110,7 +248,11 @@ export async function POST(req: NextRequest) {
           action: 'CLINIC_PROVISIONED',
           entityType: 'Clinic',
           entityId: created.id,
-          metadata: { plan: d.plan, slug: d.slug },
+          metadata: {
+            plan: d.plan,
+            slug: d.slug,
+            receptionistCount: d.receptionists.length,
+          },
         },
       });
 
@@ -130,10 +272,13 @@ export async function PATCH(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
     }
+
     const d = parsed.data;
+    const clinic = await db.clinic.findUnique({ where: { id: d.clinicId } });
+    if (!clinic) return NextResponse.json({ error: 'Clinic not found' }, { status: 404 });
 
     if (d.moduleToggle) {
-      const mod = await db.clinicModule.upsert({
+      await db.clinicModule.upsert({
         where: {
           clinicId_moduleKey: { clinicId: d.clinicId, moduleKey: d.moduleToggle.moduleKey },
         },
@@ -144,40 +289,109 @@ export async function PATCH(req: NextRequest) {
           enabled: d.moduleToggle.enabled,
         },
       });
+    }
 
-      await db.auditLog.create({
+    if (d.addReceptionist) {
+      const pwHash = await bcrypt.hash(d.addReceptionist.password, 10);
+      const recUser = await db.user.create({
         data: {
+          email: d.addReceptionist.email.toLowerCase().trim(),
+          name: d.addReceptionist.name,
+          passwordHash: pwHash,
+          role: 'RECEPTIONIST',
           clinicId: d.clinicId,
-          userId: admin.id,
-          action: 'MODULE_TOGGLED',
-          entityType: 'ClinicModule',
-          entityId: mod.id,
-          metadata: d.moduleToggle,
         },
       });
-
-      return NextResponse.json({ module: mod });
+      if (d.addReceptionist.permissions?.length) {
+        await db.userPermission.createMany({
+          data: d.addReceptionist.permissions.map((p) => ({
+            userId: recUser.id,
+            moduleKey: p.moduleKey,
+            canRead: p.canRead,
+            canCreate: p.canCreate,
+            canUpdate: p.canUpdate,
+            canDelete: p.canDelete,
+          })),
+        });
+      }
     }
 
-    const existing = await db.clinic.findUnique({ where: { id: d.clinicId } });
-    if (!existing) return NextResponse.json({ error: 'Clinic not found' }, { status: 404 });
+    if (d.updateUserPermissions) {
+      const targetUser = await db.user.findFirst({
+        where: { id: d.updateUserPermissions.userId, clinicId: d.clinicId },
+      });
+      if (!targetUser) {
+        return NextResponse.json({ error: 'Staff member not found in hospital' }, { status: 404 });
+      }
+      for (const p of d.updateUserPermissions.permissions) {
+        await db.userPermission.upsert({
+          where: { userId_moduleKey: { userId: targetUser.id, moduleKey: p.moduleKey } },
+          update: {
+            canRead: p.canRead,
+            canCreate: p.canCreate,
+            canUpdate: p.canUpdate,
+            canDelete: p.canDelete,
+          },
+          create: {
+            userId: targetUser.id,
+            moduleKey: p.moduleKey,
+            canRead: p.canRead,
+            canCreate: p.canCreate,
+            canUpdate: p.canUpdate,
+            canDelete: p.canDelete,
+          },
+        });
+      }
+    }
 
-    const data: Record<string, unknown> = {};
-    if (d.status) data.status = d.status;
+    if (d.toggleUser) {
+      await db.user.updateMany({
+        where: { id: d.toggleUser.userId, clinicId: d.clinicId },
+        data: { isActive: d.toggleUser.isActive },
+      });
+    }
+
+    const updateData: Record<string, unknown> = {};
+    if (d.status) updateData.status = d.status;
     if (d.plan) {
       const ent = PLAN_ENTITLEMENTS[d.plan];
-      data.plan = d.plan;
-      data.maxDoctors = ent.maxDoctors;
-      data.dailyTokenCap = ent.dailyTokenCap;
+      updateData.plan = d.plan;
+      updateData.maxDoctors = ent.maxDoctors;
+      updateData.dailyTokenCap = ent.dailyTokenCap;
     }
     if (d.extendDays) {
-      const base = Math.max(Date.now(), existing.renewsAt.getTime());
-      data.renewsAt = new Date(base + d.extendDays * 86_400_000);
+      const base = Math.max(clinic.renewsAt.getTime(), Date.now());
+      updateData.renewsAt = new Date(base + d.extendDays * 86_400_000);
+    }
+    if (d.branding) {
+      if (d.branding.name !== undefined) updateData.name = d.branding.name;
+      if (d.branding.phone !== undefined) updateData.phone = d.branding.phone;
+      if (d.branding.address !== undefined) updateData.address = d.branding.address;
+      if (d.branding.tagline !== undefined) updateData.tagline = d.branding.tagline;
+      if (d.branding.logoUrl !== undefined) updateData.logoUrl = d.branding.logoUrl;
+      if (d.branding.brandColor !== undefined) updateData.brandColor = d.branding.brandColor;
+      if (d.branding.upiId !== undefined) updateData.upiId = d.branding.upiId;
     }
 
-    const updated = await db.clinic.update({
-      where: { id: d.clinicId },
-      data,
+    const updated =
+      Object.keys(updateData).length > 0
+        ? await db.clinic.update({ where: { id: d.clinicId }, data: updateData })
+        : clinic;
+
+    await db.auditLog.create({
+      data: {
+        clinicId: d.clinicId,
+        userId: admin.id,
+        action: 'CLINIC_UPDATED',
+        entityType: 'Clinic',
+        entityId: d.clinicId,
+        metadata: {
+          status: d.status,
+          plan: d.plan,
+          extendDays: d.extendDays,
+          moduleToggle: d.moduleToggle,
+        },
+      },
     });
 
     return NextResponse.json({ clinic: updated });

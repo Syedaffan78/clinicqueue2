@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { ModuleKey, UserRole } from '@prisma/client';
 import { db } from '@/lib/db';
+import { formatOpdHoursFromShifts } from '@/lib/domain';
 import { requireTenantSession } from '@/lib/guard';
 import { apiError } from '@/lib/http';
 
@@ -11,13 +12,25 @@ const patchSettingsSchema = z.discriminatedUnion('kind', [
     kind: z.literal('CLINIC'),
     name: z.string().min(2).max(80),
     phone: z.string().optional(),
+    address: z.string().optional(),
+    tagline: z.string().optional(),
+    logoUrl: z.string().optional(),
+    brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
     upiId: z.string().optional(),
     opdHours: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal('SHIFT_TIMINGS'),
+    shiftTimings: z.object({
+      Morning: z.object({ start: z.string(), end: z.string(), enabled: z.boolean() }),
+      Evening: z.object({ start: z.string(), end: z.string(), enabled: z.boolean() }),
+    }),
   }),
   z.object({
     kind: z.literal('ADD_DOCTOR'),
     name: z.string().min(2).max(80),
     specialty: z.string().min(2).max(80),
+    consultationFee: z.number().int().min(0).max(50000).default(500),
     defaultMins: z.number().int().min(2).max(60).default(10),
   }),
   z.object({
@@ -25,7 +38,7 @@ const patchSettingsSchema = z.discriminatedUnion('kind', [
     name: z.string().min(2).max(80),
     email: z.string().email(),
     password: z.string().min(6),
-    role: z.enum(['DOCTOR', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECH']),
+    role: z.enum(['DOCTOR', 'RECEPTIONIST']),
   }),
   z.object({
     kind: z.literal('PERMISSION'),
@@ -46,7 +59,14 @@ export async function GET() {
       db.doctor.findMany({ where: { clinicId }, orderBy: { createdAt: 'asc' } }),
       db.user.findMany({
         where: { clinicId },
-        select: { id: true, name: true, email: true, role: true, isActive: true },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          isActive: true,
+          userPermissions: true,
+        },
         orderBy: { createdAt: 'asc' },
       }),
       db.clinicModule.findMany({ where: { clinicId } }),
@@ -61,16 +81,29 @@ export async function GET() {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const { clinicId, user } = await requireTenantSession();
-    if (user.role !== 'CLINIC_ADMIN') {
-      return NextResponse.json({ error: 'Clinic Admin access required' }, { status: 403 });
-    }
-
     const parsed = patchSettingsSchema.safeParse(await req.json());
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
     }
     const d = parsed.data;
+
+    if (d.kind === 'SHIFT_TIMINGS') {
+      const { clinicId } = await requireTenantSession('SETTINGS', 'canUpdate');
+      const opdHours = formatOpdHoursFromShifts(d.shiftTimings);
+      const clinic = await db.clinic.update({
+        where: { id: clinicId },
+        data: {
+          shiftTimings: d.shiftTimings,
+          opdHours,
+        },
+      });
+      return NextResponse.json({ clinic });
+    }
+
+    const { clinicId, user } = await requireTenantSession();
+    if (user.role !== 'CLINIC_ADMIN') {
+      return NextResponse.json({ error: 'Clinic Admin access required' }, { status: 403 });
+    }
 
     if (d.kind === 'CLINIC') {
       const clinic = await db.clinic.update({
@@ -78,6 +111,10 @@ export async function PATCH(req: NextRequest) {
         data: {
           name: d.name,
           phone: d.phone ?? '',
+          address: d.address ?? '',
+          tagline: d.tagline ?? '',
+          logoUrl: d.logoUrl ?? '',
+          brandColor: d.brandColor ?? '#0075de',
           upiId: d.upiId ?? '',
           opdHours: d.opdHours ?? undefined,
         },
@@ -101,6 +138,7 @@ export async function PATCH(req: NextRequest) {
           clinicId,
           name: d.name,
           specialty: d.specialty,
+          consultationFee: d.consultationFee,
           defaultMins: d.defaultMins,
         },
       });
@@ -122,31 +160,31 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ staff }, { status: 201 });
     }
 
-    const perm = await db.rolePermission.upsert({
-      where: {
-        clinicId_role_moduleKey: {
+    if (d.kind === 'PERMISSION') {
+      const updated = await db.rolePermission.upsert({
+        where: {
+          clinicId_role_moduleKey: { clinicId, role: d.role, moduleKey: d.moduleKey },
+        },
+        update: {
+          canRead: d.canRead,
+          canCreate: d.canCreate,
+          canUpdate: d.canUpdate,
+          canDelete: d.canDelete,
+        },
+        create: {
           clinicId,
           role: d.role,
           moduleKey: d.moduleKey,
+          canRead: d.canRead,
+          canCreate: d.canCreate,
+          canUpdate: d.canUpdate,
+          canDelete: d.canDelete,
         },
-      },
-      update: {
-        canRead: d.canRead,
-        canCreate: d.canCreate,
-        canUpdate: d.canUpdate,
-        canDelete: d.canDelete,
-      },
-      create: {
-        clinicId,
-        role: d.role,
-        moduleKey: d.moduleKey,
-        canRead: d.canRead,
-        canCreate: d.canCreate,
-        canUpdate: d.canUpdate,
-        canDelete: d.canDelete,
-      },
-    });
-    return NextResponse.json({ permission: perm });
+      });
+      return NextResponse.json({ permission: updated });
+    }
+
+    return NextResponse.json({ error: 'Unsupported action' }, { status: 400 });
   } catch (err) {
     return apiError(err);
   }

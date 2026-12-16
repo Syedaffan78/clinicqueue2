@@ -22,6 +22,10 @@ export async function GET() {
           id: true,
           slug: true,
           name: true,
+          tagline: true,
+          address: true,
+          logoUrl: true,
+          brandColor: true,
           plan: true,
           status: true,
           renewsAt: true,
@@ -30,12 +34,13 @@ export async function GET() {
           countryCode: true,
           phone: true,
           opdHours: true,
+          shiftTimings: true,
           timezone: true,
           maxDoctors: true,
           dailyTokenCap: true,
         },
       }),
-      getEffectivePermissions(user.clinicId, user.role),
+      getEffectivePermissions(user.clinicId, user.role, user.id),
     ]);
 
     return NextResponse.json({ user, clinic, permissions });

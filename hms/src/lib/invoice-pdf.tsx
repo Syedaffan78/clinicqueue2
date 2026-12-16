@@ -6,12 +6,27 @@ export interface InvoicePdfData {
   createdAt: string;
   status: string;
   paymentMethod: string | null;
+  paymentRef?: string;
+  source?: string;
   subtotal: number;
   discount: number;
   total: number;
   items: Array<{ label: string; qty: number; rate: number }>;
-  clinic: { name: string; phone: string; upiId: string };
+  clinic: {
+    name: string;
+    phone: string;
+    upiId: string;
+    address?: string;
+    tagline?: string;
+    logoUrl?: string;
+    brandColor?: string;
+  };
   patient: { name: string; mrn: string; phone: string };
+  tokenInfo?: {
+    tokenNumber: number;
+    shift: string;
+    doctorName: string;
+  } | null;
   qrDataUrl?: string;
 }
 
@@ -23,6 +38,11 @@ const styles = StyleSheet.create({
     color: '#111111',
     backgroundColor: '#ffffff',
   },
+  accentBar: {
+    height: 5,
+    marginBottom: 18,
+    borderRadius: 2,
+  },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -31,13 +51,23 @@ const styles = StyleSheet.create({
     paddingBottom: 16,
     marginBottom: 20,
   },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    maxWidth: 320,
+  },
+  logo: {
+    width: 48,
+    height: 48,
+    objectFit: 'contain',
+    borderRadius: 6,
+  },
   clinicName: { fontSize: 18, fontWeight: 'bold', color: '#000000' },
-  muted: { fontSize: 9, color: '#615d59', marginTop: 3 },
+  muted: { fontSize: 9, color: '#615d59', marginTop: 2 },
   badge: {
     fontSize: 9,
     fontWeight: 'bold',
-    color: '#0075de',
-    backgroundColor: '#e6f3fe',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 4,
@@ -46,7 +76,7 @@ const styles = StyleSheet.create({
   metaGrid: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 24,
+    marginBottom: 22,
   },
   sectionLabel: {
     fontSize: 8,
@@ -88,7 +118,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   qrImg: { width: 76, height: 76 },
-  summaryTable: { width: 200 },
+  summaryTable: { width: 210 },
   summaryRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
   totalRow: {
     flexDirection: 'row',
@@ -111,21 +141,52 @@ const styles = StyleSheet.create({
   },
 });
 
+function isPdfRenderableImage(url?: string): boolean {
+  if (!url) return false;
+  if (url.startsWith('data:image/png') || url.startsWith('data:image/jpeg') || url.startsWith('data:image/jpg')) {
+    return true;
+  }
+  return url.startsWith('http://') || url.startsWith('https://');
+}
+
 export function InvoicePdfDocument({ data }: { data: InvoicePdfData }) {
+  const accent = data.clinic.brandColor || '#0075de';
+  const showLogo = isPdfRenderableImage(data.clinic.logoUrl);
+
   return (
     <Document>
       <Page size="A4" style={styles.page}>
+        <View style={[styles.accentBar, { backgroundColor: accent }]} />
+
         <View style={styles.header}>
-          <View>
-            <Text style={styles.clinicName}>{data.clinic.name}</Text>
-            {data.clinic.phone ? <Text style={styles.muted}>Phone: {data.clinic.phone}</Text> : null}
-            {data.clinic.upiId ? <Text style={styles.muted}>UPI: {data.clinic.upiId}</Text> : null}
+          <View style={styles.brandRow}>
+            {showLogo && data.clinic.logoUrl ? (
+              <Image src={data.clinic.logoUrl} style={styles.logo} />
+            ) : null}
+            <View>
+              <Text style={[styles.clinicName, { color: accent }]}>{data.clinic.name}</Text>
+              {data.clinic.tagline ? <Text style={styles.muted}>{data.clinic.tagline}</Text> : null}
+              {data.clinic.address ? <Text style={styles.muted}>{data.clinic.address}</Text> : null}
+              {data.clinic.phone ? <Text style={styles.muted}>Phone: {data.clinic.phone}</Text> : null}
+              {data.clinic.upiId ? <Text style={styles.muted}>UPI: {data.clinic.upiId}</Text> : null}
+            </View>
           </View>
           <View style={{ alignItems: 'flex-end' }}>
-            <Text style={{ fontSize: 14, fontWeight: 'bold' }}>INVOICE {data.invoiceNo}</Text>
+            <Text style={{ fontSize: 13, fontWeight: 'bold' }}>INVOICE {data.invoiceNo}</Text>
             <Text style={styles.muted}>Date: {data.createdAt.slice(0, 10)}</Text>
+            <Text style={styles.muted}>
+              Booking: {data.source === 'QR' ? 'Online' : data.source === 'WHATSAPP' ? 'WhatsApp' : 'Offline Desk'}
+            </Text>
             <View style={{ marginTop: 6 }}>
-              <Text style={styles.badge}>
+              <Text
+                style={[
+                  styles.badge,
+                  {
+                    color: data.status === 'PAID' ? '#047857' : accent,
+                    backgroundColor: data.status === 'PAID' ? '#d1fae5' : '#e6f3fe',
+                  },
+                ]}
+              >
                 {data.status}
                 {data.paymentMethod ? ` · ${data.paymentMethod}` : ''}
               </Text>
@@ -140,6 +201,16 @@ export function InvoicePdfDocument({ data }: { data: InvoicePdfData }) {
             <Text style={styles.muted}>MRN: {data.patient.mrn}</Text>
             <Text style={styles.muted}>Phone: {data.patient.phone}</Text>
           </View>
+          {data.tokenInfo ? (
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={styles.sectionLabel}>OPD Token Details</Text>
+              <Text style={{ fontSize: 13, fontWeight: 'bold', color: accent }}>
+                Token #{String(data.tokenInfo.tokenNumber).padStart(3, '0')}
+              </Text>
+              <Text style={styles.muted}>Doctor: {data.tokenInfo.doctorName}</Text>
+              <Text style={styles.muted}>Shift: {data.tokenInfo.shift}</Text>
+            </View>
+          ) : null}
         </View>
 
         <View style={styles.tableHeader}>
@@ -159,13 +230,17 @@ export function InvoicePdfDocument({ data }: { data: InvoicePdfData }) {
         ))}
 
         <View style={styles.totalsBox}>
-          {data.qrDataUrl ? (
+          {data.qrDataUrl && data.status !== 'PAID' ? (
             <View style={styles.qrBox}>
               <Image src={data.qrDataUrl} style={styles.qrImg} />
               <Text style={{ fontSize: 7, color: '#615d59', marginTop: 4 }}>Scan to Pay via UPI</Text>
             </View>
           ) : (
-            <View />
+            <View>
+              {data.paymentRef ? (
+                <Text style={styles.muted}>Payment Ref: {data.paymentRef}</Text>
+              ) : null}
+            </View>
           )}
 
           <View style={styles.summaryTable}>
@@ -187,7 +262,7 @@ export function InvoicePdfDocument({ data }: { data: InvoicePdfData }) {
         </View>
 
         <Text style={styles.footer}>
-          Generated by QueueFlow HMS · Computer-generated hospital invoice
+          {data.clinic.name} · Computer-generated OPD Invoice
         </Text>
       </Page>
     </Document>

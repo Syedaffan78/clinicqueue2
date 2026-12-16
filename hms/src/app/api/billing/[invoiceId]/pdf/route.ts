@@ -1,61 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server';
-import QRCode from 'qrcode';
-import { db } from '@/lib/db';
 import { requireTenantSession } from '@/lib/guard';
 import { apiError } from '@/lib/http';
-import { renderInvoicePdfBuffer } from '@/lib/invoice-pdf';
+import { generateInvoicePdfById } from '@/lib/invoice-service';
+import { verifyInvoicePublicAccess } from '@/lib/whatsapp';
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ invoiceId: string }> }
 ) {
   try {
-    const { clinicId } = await requireTenantSession('OPD_BILLING', 'canRead');
     const { invoiceId } = await context.params;
+    const sig = req.nextUrl.searchParams.get('sig') || '';
+    const isPublicSigned = verifyInvoicePublicAccess(invoiceId, sig);
 
-    const invoice = await db.invoice.findFirst({
-      where: { id: invoiceId, clinicId },
-      include: {
-        clinic: { select: { name: true, phone: true, upiId: true } },
-        patient: { select: { name: true, mrn: true, phone: true } },
-      },
-    });
+    let clinicId: string | undefined;
+    if (!isPublicSigned) {
+      const session = await requireTenantSession('OPD_BILLING', 'canRead');
+      clinicId = session.clinicId;
+    }
 
-    if (!invoice) {
+    const pdf = await generateInvoicePdfById(invoiceId, clinicId);
+    if (!pdf) {
       return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
     }
 
-    let qrDataUrl: string | undefined;
-    if (invoice.clinic.upiId && invoice.total > 0) {
-      const upiUri = `upi://pay?pa=${encodeURIComponent(invoice.clinic.upiId)}&pn=${encodeURIComponent(
-        invoice.clinic.name
-      )}&am=${invoice.total}&cu=INR&tn=${encodeURIComponent(invoice.invoiceNo)}`;
-      qrDataUrl = await QRCode.toDataURL(upiUri, { margin: 1, width: 160 });
-    }
-
-    const items = Array.isArray(invoice.items)
-      ? (invoice.items as Array<{ label: string; qty: number; rate: number }>)
-      : [];
-
-    const buffer = await renderInvoicePdfBuffer({
-      invoiceNo: invoice.invoiceNo,
-      createdAt: invoice.createdAt.toISOString(),
-      status: invoice.status,
-      paymentMethod: invoice.paymentMethod,
-      subtotal: invoice.subtotal,
-      discount: invoice.discount,
-      total: invoice.total,
-      items,
-      clinic: invoice.clinic,
-      patient: invoice.patient,
-      qrDataUrl,
-    });
-
-    return new NextResponse(new Uint8Array(buffer), {
+    return new NextResponse(new Uint8Array(pdf.buffer), {
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `inline; filename="${invoice.invoiceNo}.pdf"`,
+        'Content-Disposition': `inline; filename="${pdf.invoiceNo}.pdf"`,
       },
     });
   } catch (err) {

@@ -12,28 +12,20 @@ export const PLAN_ENTITLEMENTS: Record<
   BASIC: {
     priceMonthlyInr: 3999,
     maxDoctors: 1,
-    dailyTokenCap: 50,
-    defaultModules: ['OPD_QUEUE', 'PATIENT_MASTER', 'OPD_BILLING'],
+    dailyTokenCap: 60,
+    defaultModules: ['OPD_QUEUE', 'PATIENT_MASTER', 'OPD_BILLING', 'WHATSAPP_QR', 'SETTINGS'],
   },
   PRO: {
     priceMonthlyInr: 5999,
     maxDoctors: 2,
     dailyTokenCap: 150,
-    defaultModules: ['OPD_QUEUE', 'PATIENT_MASTER', 'EMR_CONSULTATION', 'OPD_BILLING'],
+    defaultModules: ['OPD_QUEUE', 'PATIENT_MASTER', 'OPD_BILLING', 'WHATSAPP_QR', 'SETTINGS'],
   },
   ULTRA: {
     priceMonthlyInr: 14999,
     maxDoctors: 4,
-    dailyTokenCap: 300,
-    defaultModules: [
-      'OPD_QUEUE',
-      'PATIENT_MASTER',
-      'EMR_CONSULTATION',
-      'OPD_BILLING',
-      'WHATSAPP_QR',
-      'LAB_LIS',
-      'PHARMACY',
-    ],
+    dailyTokenCap: 400,
+    defaultModules: ['OPD_QUEUE', 'PATIENT_MASTER', 'OPD_BILLING', 'WHATSAPP_QR', 'SETTINGS'],
   },
 };
 
@@ -48,70 +40,132 @@ export const MODULE_CATALOG: Array<{
   {
     key: 'OPD_QUEUE',
     label: 'OPD Queue & Reception',
-    erpDomain: 'Healthcare · Patient Appointment',
-    description: '5-second walk-in tokens, doctor availability, live calling.',
+    erpDomain: 'OPD · Queue Control',
+    description: 'Walk-in & online tokens, doctor status, live calling.',
     href: '/app/desk',
-    v1Implemented: true,
-  },
-  {
-    key: 'EMR_CONSULTATION',
-    label: 'Doctor Console & e-Rx',
-    erpDomain: 'Healthcare · Patient Encounter',
-    description: 'Vitals, SOAP notes, diagnosis, and 1-click e-Prescription.',
-    href: '/app/doctor',
     v1Implemented: true,
   },
   {
     key: 'PATIENT_MASTER',
     label: 'Patient Master',
-    erpDomain: 'Healthcare · Patient',
-    description: 'Phone-deduplicated MRN registry and visit timeline.',
+    erpDomain: 'OPD · Patient Registry',
+    description: 'Phone-deduplicated MRN registry and visit history.',
     href: '/app/patients',
     v1Implemented: true,
   },
   {
     key: 'OPD_BILLING',
-    label: 'OPD Billing & UPI',
-    erpDomain: 'Accounts · Sales Invoice',
-    description: 'Consultation & procedure invoices with UPI/Cash/Card.',
+    label: 'OPD Billing & Invoices',
+    erpDomain: 'Accounts · OPD Invoice',
+    description: 'Cash & online fee invoices with hospital branding.',
     href: '/app/billing',
     v1Implemented: true,
   },
   {
     key: 'WHATSAPP_QR',
-    label: 'WhatsApp & QR Self-Book',
+    label: 'WhatsApp & Online Booking',
     erpDomain: 'Integrations · Messaging',
-    description: 'Public QR token booking & Meta WhatsApp Cloud API bot.',
+    description: 'Public live queue booking, fee checkout & WhatsApp links.',
     href: '/app/settings',
     v1Implemented: true,
   },
   {
-    key: 'LAB_LIS',
-    label: 'Lab Orders (LIS)',
-    erpDomain: 'Healthcare · Lab Test',
-    description: 'Diagnostic test orders, sample collection, and reports.',
-    href: '/app/lab',
-    v1Implemented: true,
-  },
-  {
-    key: 'PHARMACY',
-    label: 'Pharmacy & Stock',
-    erpDomain: 'Stock · Medication Dispense',
-    description: 'Dispensing linked to e-Rx and batch inventory.',
-    href: '/app/pharmacy',
-    v1Implemented: true,
-  },
-  {
-    key: 'IPD_WARDS',
-    label: 'IPD & Bed Management',
-    erpDomain: 'Healthcare · Inpatient Record',
-    description: 'Admissions, wards, and bed occupancy (v2 module).',
+    key: 'SETTINGS',
+    label: 'Hospital Profile & Shifts',
+    erpDomain: 'Admin · Branding & Timings',
+    description: 'Logo branding, shift timings, and staff access.',
     href: '/app/settings',
-    v1Implemented: false,
+    v1Implemented: true,
   },
 ];
 
 export type PermissionAction = 'canRead' | 'canCreate' | 'canUpdate' | 'canDelete';
+
+export interface ModulePermissionInput {
+  moduleKey: ModuleKey;
+  canRead: boolean;
+  canCreate: boolean;
+  canUpdate: boolean;
+  canDelete: boolean;
+}
+
+export const RECEPTIONIST_PRESETS: Record<
+  'SENIOR_RECEPTIONIST' | 'FRONT_DESK' | 'BILLING_DESK',
+  {
+    label: string;
+    description: string;
+    permissions: ModulePermissionInput[];
+  }
+> = {
+  SENIOR_RECEPTIONIST: {
+    label: 'Senior Receptionist (Full OPD + Timings)',
+    description: 'Queue, walk-in patients, cash/online billing, WhatsApp, doctor status & shift timings.',
+    permissions: [
+      { moduleKey: 'OPD_QUEUE', canRead: true, canCreate: true, canUpdate: true, canDelete: true },
+      { moduleKey: 'PATIENT_MASTER', canRead: true, canCreate: true, canUpdate: true, canDelete: false },
+      { moduleKey: 'OPD_BILLING', canRead: true, canCreate: true, canUpdate: true, canDelete: false },
+      { moduleKey: 'WHATSAPP_QR', canRead: true, canCreate: true, canUpdate: true, canDelete: false },
+      { moduleKey: 'SETTINGS', canRead: true, canCreate: false, canUpdate: true, canDelete: false },
+    ],
+  },
+  FRONT_DESK: {
+    label: 'Front Desk (Queue & Walk-in Only)',
+    description: 'Manage OPD queue, register walk-ins, collect consultation fee & send WhatsApp.',
+    permissions: [
+      { moduleKey: 'OPD_QUEUE', canRead: true, canCreate: true, canUpdate: true, canDelete: false },
+      { moduleKey: 'PATIENT_MASTER', canRead: true, canCreate: true, canUpdate: false, canDelete: false },
+      { moduleKey: 'OPD_BILLING', canRead: true, canCreate: true, canUpdate: false, canDelete: false },
+      { moduleKey: 'WHATSAPP_QR', canRead: true, canCreate: true, canUpdate: false, canDelete: false },
+      { moduleKey: 'SETTINGS', canRead: false, canCreate: false, canUpdate: false, canDelete: false },
+    ],
+  },
+  BILLING_DESK: {
+    label: 'Billing & Cash Counter',
+    description: 'View queue, collect cash/UPI payments, and print branded invoices.',
+    permissions: [
+      { moduleKey: 'OPD_QUEUE', canRead: true, canCreate: false, canUpdate: false, canDelete: false },
+      { moduleKey: 'PATIENT_MASTER', canRead: true, canCreate: false, canUpdate: false, canDelete: false },
+      { moduleKey: 'OPD_BILLING', canRead: true, canCreate: true, canUpdate: true, canDelete: false },
+      { moduleKey: 'WHATSAPP_QR', canRead: true, canCreate: true, canUpdate: false, canDelete: false },
+      { moduleKey: 'SETTINGS', canRead: false, canCreate: false, canUpdate: false, canDelete: false },
+    ],
+  },
+};
+
+export interface ShiftTimingSlot {
+  start: string;
+  end: string;
+  enabled: boolean;
+}
+
+export type ShiftTimingsMap = Record<'Morning' | 'Evening', ShiftTimingSlot>;
+
+export const DEFAULT_SHIFT_TIMINGS: ShiftTimingsMap = {
+  Morning: { start: '09:30', end: '13:30', enabled: true },
+  Evening: { start: '17:30', end: '20:30', enabled: true },
+};
+
+function fmtTime12h(hhmm: string): string {
+  const [hStr, mStr] = hhmm.split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return hhmm;
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
+}
+
+export function formatOpdHoursFromShifts(shifts: Partial<ShiftTimingsMap> | null | undefined): string {
+  const merged = { ...DEFAULT_SHIFT_TIMINGS, ...(shifts ?? {}) };
+  const parts: string[] = [];
+  if (merged.Morning?.enabled) {
+    parts.push(`Morning ${fmtTime12h(merged.Morning.start)} - ${fmtTime12h(merged.Morning.end)}`);
+  }
+  if (merged.Evening?.enabled) {
+    parts.push(`Evening ${fmtTime12h(merged.Evening.start)} - ${fmtTime12h(merged.Evening.end)}`);
+  }
+  return parts.join(' · ') || 'OPD Closed';
+}
 
 export function buildDefaultRolePermissions(clinicId: string) {
   const rows: Array<{
@@ -124,7 +178,7 @@ export function buildDefaultRolePermissions(clinicId: string) {
     canDelete: boolean;
   }> = [];
 
-  const roles: UserRole[] = ['CLINIC_ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECH'];
+  const roles: UserRole[] = ['CLINIC_ADMIN', 'DOCTOR', 'RECEPTIONIST'];
 
   for (const role of roles) {
     for (const mod of MODULE_CATALOG) {
@@ -139,14 +193,13 @@ export function buildDefaultRolePermissions(clinicId: string) {
           canDelete: true,
         });
       } else if (role === 'DOCTOR') {
-        const clinical = ['OPD_QUEUE', 'PATIENT_MASTER', 'EMR_CONSULTATION', 'LAB_LIS'].includes(mod.key);
         rows.push({
           clinicId,
           role,
           moduleKey: mod.key,
-          canRead: clinical || mod.key === 'OPD_BILLING',
-          canCreate: ['EMR_CONSULTATION', 'LAB_LIS'].includes(mod.key),
-          canUpdate: ['OPD_QUEUE', 'EMR_CONSULTATION', 'PATIENT_MASTER'].includes(mod.key),
+          canRead: ['OPD_QUEUE', 'PATIENT_MASTER', 'OPD_BILLING'].includes(mod.key),
+          canCreate: false,
+          canUpdate: mod.key === 'OPD_QUEUE',
           canDelete: false,
         });
       } else if (role === 'RECEPTIONIST') {
@@ -155,29 +208,9 @@ export function buildDefaultRolePermissions(clinicId: string) {
           clinicId,
           role,
           moduleKey: mod.key,
-          canRead: frontDesk,
+          canRead: frontDesk || mod.key === 'SETTINGS',
           canCreate: frontDesk,
-          canUpdate: frontDesk,
-          canDelete: false,
-        });
-      } else if (role === 'PHARMACIST') {
-        rows.push({
-          clinicId,
-          role,
-          moduleKey: mod.key,
-          canRead: ['PHARMACY', 'EMR_CONSULTATION', 'PATIENT_MASTER'].includes(mod.key),
-          canCreate: mod.key === 'PHARMACY',
-          canUpdate: mod.key === 'PHARMACY',
-          canDelete: false,
-        });
-      } else if (role === 'LAB_TECH') {
-        rows.push({
-          clinicId,
-          role,
-          moduleKey: mod.key,
-          canRead: ['LAB_LIS', 'PATIENT_MASTER'].includes(mod.key),
-          canCreate: mod.key === 'LAB_LIS',
-          canUpdate: mod.key === 'LAB_LIS',
+          canUpdate: frontDesk || mod.key === 'SETTINGS',
           canDelete: false,
         });
       }

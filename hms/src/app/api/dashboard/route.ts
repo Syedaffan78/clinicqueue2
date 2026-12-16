@@ -9,13 +9,22 @@ export async function GET() {
     const { user, clinicId } = await requireTenantSession();
     const clinic = await db.clinic.findUniqueOrThrow({
       where: { id: clinicId },
-      select: { id: true, name: true, slug: true, plan: true, timezone: true },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        plan: true,
+        timezone: true,
+        logoUrl: true,
+        brandColor: true,
+        opdHours: true,
+      },
     });
     const dateKey = todayKey(clinic.timezone);
 
-    const [permissions, waitingCount, servingCount, doneCount, unpaidCount, revenueAgg, pendingLabs, pendingDispenses, lowStockMeds, activeDoctors, recentLogs] =
+    const [permissions, waitingCount, servingCount, doneCount, unpaidCount, revenueAgg, activeDoctors, recentLogs] =
       await Promise.all([
-        getEffectivePermissions(clinicId, user.role),
+        getEffectivePermissions(clinicId, user.role, user.id),
         db.queueToken.count({ where: { clinicId, dateKey, status: 'WAITING' } }),
         db.queueToken.count({ where: { clinicId, dateKey, status: 'SERVING' } }),
         db.queueToken.count({ where: { clinicId, dateKey, status: 'DONE' } }),
@@ -24,9 +33,6 @@ export async function GET() {
           where: { clinicId, status: 'PAID' },
           _sum: { total: true },
         }),
-        db.labOrder.count({ where: { clinicId, status: { not: 'COMPLETED' } } }),
-        db.pharmacyDispense.count({ where: { clinicId, status: 'PENDING' } }),
-        db.medication.count({ where: { clinicId, stockQty: { lte: 20 } } }),
         db.doctor.count({ where: { clinicId, isActive: true } }),
         user.role === 'CLINIC_ADMIN'
           ? db.auditLog.findMany({
@@ -56,16 +62,8 @@ export async function GET() {
       ],
       DOCTOR: [
         { label: 'Patients Waiting', value: waitingCount, href: '/app/doctor' },
-        { label: 'Consultations Done', value: doneCount, href: '/app/doctor' },
-        { label: 'Pending Labs', value: pendingLabs, href: '/app/lab' },
         { label: 'Now Serving', value: servingCount, href: '/app/doctor' },
-      ],
-      PHARMACIST: [
-        { label: 'Pending Dispense', value: pendingDispenses, href: '/app/pharmacy' },
-        { label: 'Low Stock Items', value: lowStockMeds, href: '/app/pharmacy' },
-      ],
-      LAB_TECH: [
-        { label: 'Pending Lab Orders', value: pendingLabs, href: '/app/lab' },
+        { label: 'Consultations Done', value: doneCount, href: '/app/doctor' },
       ],
     };
 

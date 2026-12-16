@@ -26,12 +26,7 @@ export async function GET(req: NextRequest) {
         bloodGroup: true,
         allergies: true,
         preferredLang: true,
-        _count: { select: { encounters: true, queueTokens: true } },
-        encounters: {
-          orderBy: { createdAt: 'desc' },
-          take: 2,
-          select: { diagnosis: true, createdAt: true },
-        },
+        _count: { select: { queueTokens: true, invoices: true } },
       },
     });
 
