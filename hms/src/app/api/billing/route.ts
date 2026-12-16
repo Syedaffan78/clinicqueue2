@@ -76,7 +76,8 @@ export async function POST(req: NextRequest) {
     const subtotal = d.items.reduce((acc, i) => acc + i.qty * i.rate, 0);
     const total = Math.max(0, subtotal - d.discount);
     const count = await db.invoice.count({ where: { clinicId } });
-    const invoiceNo = `INV-${String(count + 1).padStart(5, '0')}`;
+    const compactDate = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const invoiceNo = `INV-${compactDate}-${String(count + 1).padStart(4, '0')}`;
     const isPaid = Boolean(d.markPaid && d.paymentMethod);
 
     const invoice = await db.invoice.create({

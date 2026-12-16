@@ -1,5 +1,9 @@
 import http from 'node:http';
-import makeWASocket, { DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys';
+import makeWASocket, {
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  useMultiFileAuthState,
+} from '@whiskeysockets/baileys';
 import QRCode from 'qrcode';
 import qrcodeTerminal from 'qrcode-terminal';
 
@@ -9,10 +13,18 @@ const SECRET = process.env.WHATSAPP_WEBHOOK_SECRET || '';
 let sock = null;
 let ready = false;
 let latestQr = '';
+let lastError = '';
 
 async function startWhatsApp() {
   const { state, saveCreds } = await useMultiFileAuthState('.whatsapp-auth');
-  sock = makeWASocket({ auth: state, printQRInTerminal: false });
+  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: [2, 3000, 1015901307] }));
+
+  sock = makeWASocket({
+    version,
+    auth: state,
+    browser: ['QueueFlow OPD', 'Chrome', '1.0.0'],
+    printQRInTerminal: false,
+  });
 
   sock.ev.on('creds.update', saveCreds);
 
@@ -20,17 +32,24 @@ async function startWhatsApp() {
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
       latestQr = qr;
-      console.log('\nScan this QR at /qr or below with WhatsApp -> Linked Devices:\n');
+      lastError = '';
+      console.log('\nScan this QR at http://localhost:' + PORT + '/qr or below with WhatsApp -> Linked Devices:\n');
       qrcodeTerminal.generate(qr, { small: true });
     }
     if (connection === 'open') {
       ready = true;
       latestQr = '';
+      lastError = '';
       console.log('WhatsApp bridge connected and ready on port', PORT);
     } else if (connection === 'close') {
       ready = false;
-      const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
-      if (shouldReconnect) startWhatsApp();
+      const statusCode = lastDisconnect?.error?.output?.statusCode;
+      lastError = lastDisconnect?.error?.message || `Disconnected (${statusCode ?? 'unknown'})`;
+      console.error('WhatsApp connection closed:', lastError);
+      const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+      if (shouldReconnect) {
+        setTimeout(() => startWhatsApp().catch(console.error), 2000);
+      }
     }
   });
 }
@@ -38,7 +57,7 @@ async function startWhatsApp() {
 const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && (req.url === '/' || req.url === '/health')) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, ready, hasQr: Boolean(latestQr) }));
+    res.end(JSON.stringify({ ok: true, ready, hasQr: Boolean(latestQr), lastError }));
     return;
   }
 
@@ -49,7 +68,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (!latestQr) {
-      res.end('<html><head><meta http-equiv="refresh" content="3"></head><body style="font-family:sans-serif;padding:40px;text-align:center"><h2>Waiting for QR code...</h2><p>Refreshing automatically.</p></body></html>');
+      res.end(`<html><head><meta http-equiv="refresh" content="3"></head><body style="font-family:sans-serif;padding:40px;text-align:center"><h2>Waiting for QR code...</h2><p>${lastError ? `Status: ${lastError}` : 'Connecting to WhatsApp Web...'}</p><p>Refreshing automatically every 3s.</p></body></html>`);
       return;
     }
     const dataUrl = await QRCode.toDataURL(latestQr, { width: 320, margin: 2 });
@@ -104,5 +123,8 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`WhatsApp bridge listening on port ${PORT}`);
-  startWhatsApp().catch(console.error);
+  startWhatsApp().catch((err) => {
+    lastError = String(err);
+    console.error(err);
+  });
 });

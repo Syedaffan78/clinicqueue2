@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { AnimatedIcon } from '@/components/ui/animated-icon';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { padToken } from '@/lib/domain';
@@ -100,7 +100,8 @@ export default function PublicBookPage({ params }: { params: Promise<{ slug: str
       if (!res.ok) throw new Error('Unavailable');
       return res.json();
     },
-    refetchInterval: 4000,
+    retry: false,
+    refetchInterval: (query) => (query.state.error ? false : 4000),
   });
 
   const bookMutation = useMutation({
@@ -144,6 +145,19 @@ export default function PublicBookPage({ params }: { params: Promise<{ slug: str
   const fee = data?.activeDoctor?.consultationFee ?? 500;
   const docState = data?.activeDoctor?.doctorState || 'in';
 
+  if (isError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f6f5f4] px-4 py-8 text-center">
+        <Card surface="white" className="max-w-md space-y-2">
+          <h1 className="text-[22px] font-bold text-[#111111]">Hospital Queue Not Found</h1>
+          <p className="text-[14px] text-[#615d59]">
+            This clinic booking link is invalid or currently unavailable. Please check the QR link or contact the clinic desk.
+          </p>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#f6f5f4] px-4 py-8">
       <div className="mx-auto max-w-lg space-y-5">
@@ -180,7 +194,7 @@ export default function PublicBookPage({ params }: { params: Promise<{ slug: str
           <Card surface="white" className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-semibold uppercase tracking-wider text-[#707070]">
-                Live OPD Status · {shift} Shift
+                Live OPD Status · {data?.shift ?? shift} Shift
               </span>
               <Badge variant={docState === 'in' ? 'success' : 'marigold'}>
                 {docState === 'in'
@@ -238,25 +252,33 @@ export default function PublicBookPage({ params }: { params: Promise<{ slug: str
             </div>
 
             <div className="grid gap-2.5">
-              <Link href={booked.trackUrl}>
-                <Button className="w-full" style={{ backgroundColor: brandColor }}>
-                  <Ticket className="h-4 w-4" />
-                  Track Live Queue Position
-                </Button>
+              <Link
+                href={booked.trackUrl}
+                className={buttonVariants({ className: 'w-full' })}
+                style={{ backgroundColor: brandColor }}
+              >
+                <Ticket className="h-4 w-4" />
+                Track Live Queue Position
               </Link>
               {booked.invoiceUrl && (
-                <a href={booked.invoiceUrl} target="_blank" rel="noreferrer">
-                  <Button variant="subtle" className="w-full">
-                    <FileText className="h-4 w-4" />
-                    Download Hospital-Branded Invoice (PDF)
-                  </Button>
+                <a
+                  href={booked.invoiceUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={buttonVariants({ variant: 'subtle', className: 'w-full' })}
+                >
+                  <FileText className="h-4 w-4" />
+                  Download Hospital-Branded Invoice (PDF)
                 </a>
               )}
-              <a href={booked.whatsappUrl} target="_blank" rel="noreferrer">
-                <Button className="w-full bg-[#16a34a] text-white hover:bg-[#15803d]">
-                  <MessageCircle className="h-4 w-4" />
-                  {booked.autoSent ? 'WhatsApp Sent (Open Copy)' : 'Send Token & Invoice on WhatsApp'}
-                </Button>
+              <a
+                href={booked.whatsappUrl}
+                target="_blank"
+                rel="noreferrer"
+                className={buttonVariants({ className: 'w-full bg-[#16a34a] text-white hover:bg-[#15803d]' })}
+              >
+                <MessageCircle className="h-4 w-4" />
+                {booked.autoSent ? 'WhatsApp Sent (Open Copy)' : 'Send Token & Invoice on WhatsApp'}
               </a>
             </div>
           </Card>
@@ -307,7 +329,7 @@ export default function PublicBookPage({ params }: { params: Promise<{ slug: str
               <Input
                 type="tel"
                 inputMode="numeric"
-                placeholder="10-digit WhatsApp Mobile Number *"
+                placeholder="10-digit WhatsApp number *"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 required

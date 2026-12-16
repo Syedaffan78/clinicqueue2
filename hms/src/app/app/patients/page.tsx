@@ -128,9 +128,8 @@ export default function PatientsPage() {
                     <TableCell className="tabular-nums">{p.phone}</TableCell>
                     <TableCell className="text-right">
                       <div className="inline-flex gap-1.5">
-                        <Badge variant="neutral">{p._count.queueTokens} visits</Badge>
-                        <Badge variant="blue">{p._count.queueTokens} Visits</Badge>
-                        <Badge variant="neutral">{p._count.invoices} bills</Badge>
+                        <Badge variant="blue">{p._count.queueTokens} {p._count.queueTokens === 1 ? 'visit' : 'visits'}</Badge>
+                        <Badge variant="neutral">{p._count.invoices} {p._count.invoices === 1 ? 'bill' : 'bills'}</Badge>
                       </div>
                     </TableCell>
                   </TableRow>

@@ -6,7 +6,7 @@ import { Check, CreditCard, FileDown, MessageCircle, Plus, Trash2 } from 'lucide
 import { AppShell } from '@/components/layout/AppShell';
 import { AnimatedIcon } from '@/components/ui/animated-icon';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
@@ -46,7 +46,7 @@ export default function BillingPage() {
 
   const { data, isLoading } = useQuery<BillingResponse>({
     queryKey: ['billing'],
-    queryFn: async () => (await fetch('/api/billing')).json(),
+    queryFn: async () => (await fetch('/api/billing', { cache: 'no-store' })).json(),
   });
 
   const createInvoice = useMutation({
@@ -70,7 +70,7 @@ export default function BillingPage() {
       setSelectedPatient(null);
       setDiscount(0);
       setItems([{ label: 'OPD Procedure / Dressing', qty: 1, rate: 500 }]);
-      qc.invalidateQueries({ queryKey: ['billing'] });
+      return qc.refetchQueries({ queryKey: ['billing'] });
     },
   });
 
@@ -84,7 +84,7 @@ export default function BillingPage() {
       if (!res.ok) throw new Error(await res.text());
       return res.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['billing'] }),
+    onSuccess: () => qc.refetchQueries({ queryKey: ['billing'] }),
   });
 
   return (
@@ -117,17 +117,8 @@ export default function BillingPage() {
               onAction={() => setNewOpen(true)}
             />
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Invoice</TableHead>
-                  <TableHead>Patient</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
+            <>
+              <div className="space-y-3 md:hidden">
                 {(data?.invoices ?? []).map((inv) => {
                   const waUrl = `https://wa.me/${data?.clinic.countryCode ?? '91'}${inv.patient.phone}?text=${encodeURIComponent(
                     `Receipt ${inv.invoiceNo} from ${data?.clinic.name}: ₹${inv.total} (${inv.status}).${
@@ -135,65 +126,152 @@ export default function BillingPage() {
                     }`
                   )}`;
                   return (
-                    <TableRow key={inv.id}>
-                      <TableCell>
-                        <div className="font-semibold tabular-nums">{inv.invoiceNo}</div>
-                        <div className="text-[11px] text-[#757575]">
-                          {inv.source === 'QR' ? 'Online' : 'Offline Desk'}
-                          {inv.queueToken ? ` · Token #${String(inv.queueToken.tokenNumber).padStart(3, '0')}` : ''}
+                    <div key={inv.id} className="rounded-[12px] border border-black/[0.08] p-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-semibold tabular-nums text-[14px]">{inv.invoiceNo}</div>
+                          <div className="text-[13px] font-medium">{inv.patient.name}</div>
+                          <div className="text-[11px] text-[#757575] tabular-nums">
+                            {inv.patient.mrn} · {inv.source === 'QR' ? 'Online' : 'Offline Desk'}
+                          </div>
                         </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-medium">{inv.patient.name}</div>
-                        <div className="text-[12px] text-[#757575] tabular-nums">{inv.patient.mrn}</div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={inv.status === 'PAID' ? 'success' : 'ember'}>
-                          {inv.status}
-                          {inv.paymentMethod ? ` · ${inv.paymentMethod}` : ''}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right text-[17px] font-semibold tabular-nums">
-                        ₹{inv.total}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="inline-flex flex-wrap justify-end gap-2">
-                          <a href={`/api/billing/${inv.id}/pdf`} target="_blank" rel="noreferrer">
-                            <Button size="sm" variant="ghost">
-                              <AnimatedIcon icon={FileDown} className="h-3.5 w-3.5" />
-                              PDF
-                            </Button>
-                          </a>
-                          {inv.status !== 'PAID' && (
-                            <>
-                              <Button
-                                size="sm"
-                                onClick={() => settle.mutate({ invoiceId: inv.id, paymentMethod: 'UPI' })}
-                              >
-                                <AnimatedIcon icon={Check} className="h-3.5 w-3.5" />
-                                UPI
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="subtle"
-                                onClick={() => settle.mutate({ invoiceId: inv.id, paymentMethod: 'CASH' })}
-                              >
-                                Cash
-                              </Button>
-                            </>
-                          )}
-                          <a href={waUrl} target="_blank" rel="noreferrer">
-                            <Button size="sm" variant="subtle" aria-label="Share on WhatsApp">
-                              <AnimatedIcon icon={MessageCircle} className="h-3.5 w-3.5" />
-                            </Button>
-                          </a>
+                        <div className="text-right space-y-1">
+                          <div className="text-[16px] font-semibold tabular-nums">₹{inv.total}</div>
+                          <Badge variant={inv.status === 'PAID' ? 'success' : 'ember'}>
+                            {inv.status}
+                            {inv.paymentMethod ? ` · ${inv.paymentMethod}` : ''}
+                          </Badge>
                         </div>
-                      </TableCell>
-                    </TableRow>
+                      </div>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <a
+                          href={`/api/billing/${inv.id}/pdf`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={buttonVariants({ size: 'sm', variant: 'ghost' })}
+                        >
+                          <AnimatedIcon icon={FileDown} className="h-3.5 w-3.5" />
+                          PDF
+                        </a>
+                        {inv.status !== 'PAID' && (
+                          <>
+                            <Button
+                              size="sm"
+                              onClick={() => settle.mutate({ invoiceId: inv.id, paymentMethod: 'UPI' })}
+                            >
+                              <AnimatedIcon icon={Check} className="h-3.5 w-3.5" />
+                              UPI
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="subtle"
+                              onClick={() => settle.mutate({ invoiceId: inv.id, paymentMethod: 'CASH' })}
+                            >
+                              Cash
+                            </Button>
+                          </>
+                        )}
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label="Share on WhatsApp"
+                          className={buttonVariants({ size: 'sm', variant: 'subtle' })}
+                        >
+                          <AnimatedIcon icon={MessageCircle} className="h-3.5 w-3.5" />
+                        </a>
+                      </div>
+                    </div>
                   );
                 })}
-              </TableBody>
-            </Table>
+              </div>
+              <div className="hidden md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Invoice</TableHead>
+                      <TableHead>Patient</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Total</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {(data?.invoices ?? []).map((inv) => {
+                      const waUrl = `https://wa.me/${data?.clinic.countryCode ?? '91'}${inv.patient.phone}?text=${encodeURIComponent(
+                        `Receipt ${inv.invoiceNo} from ${data?.clinic.name}: ₹${inv.total} (${inv.status}).${
+                          inv.status === 'UNPAID' && data?.clinic.upiId ? ` Pay via UPI: ${data.clinic.upiId}` : ''
+                        }`
+                      )}`;
+                      return (
+                        <TableRow key={inv.id}>
+                          <TableCell>
+                            <div className="font-semibold tabular-nums">{inv.invoiceNo}</div>
+                            <div className="text-[11px] text-[#757575]">
+                              {inv.source === 'QR' ? 'Online' : 'Offline Desk'}
+                              {inv.queueToken ? ` · Token #${String(inv.queueToken.tokenNumber).padStart(3, '0')}` : ''}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="font-medium">{inv.patient.name}</div>
+                            <div className="text-[12px] text-[#757575] tabular-nums">{inv.patient.mrn}</div>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={inv.status === 'PAID' ? 'success' : 'ember'}>
+                              {inv.status}
+                              {inv.paymentMethod ? ` · ${inv.paymentMethod}` : ''}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right text-[17px] font-semibold tabular-nums">
+                            ₹{inv.total}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="inline-flex flex-wrap justify-end gap-2">
+                              <a
+                                href={`/api/billing/${inv.id}/pdf`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className={buttonVariants({ size: 'sm', variant: 'ghost' })}
+                              >
+                                <AnimatedIcon icon={FileDown} className="h-3.5 w-3.5" />
+                                PDF
+                              </a>
+                              {inv.status !== 'PAID' && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    onClick={() => settle.mutate({ invoiceId: inv.id, paymentMethod: 'UPI' })}
+                                  >
+                                    <AnimatedIcon icon={Check} className="h-3.5 w-3.5" />
+                                    UPI
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="subtle"
+                                    onClick={() => settle.mutate({ invoiceId: inv.id, paymentMethod: 'CASH' })}
+                                  >
+                                    Cash
+                                  </Button>
+                                </>
+                              )}
+                              <a
+                                href={waUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                aria-label="Share on WhatsApp"
+                                className={buttonVariants({ size: 'sm', variant: 'subtle' })}
+                              >
+                                <AnimatedIcon icon={MessageCircle} className="h-3.5 w-3.5" />
+                              </a>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+            </>
           )}
         </Card>
 
@@ -257,6 +335,7 @@ export default function BillingPage() {
                     />
                     <button
                       type="button"
+                      aria-label="Remove line item"
                       onClick={() => setItems(items.filter((_, i) => i !== idx))}
                       className="col-span-1 flex h-10 items-center justify-center rounded-[8px] text-[#757575] hover:bg-black/5"
                     >

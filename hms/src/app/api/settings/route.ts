@@ -110,13 +110,13 @@ export async function PATCH(req: NextRequest) {
         where: { id: clinicId },
         data: {
           name: d.name,
-          phone: d.phone ?? '',
-          address: d.address ?? '',
-          tagline: d.tagline ?? '',
-          logoUrl: d.logoUrl ?? '',
-          brandColor: d.brandColor ?? '#0075de',
-          upiId: d.upiId ?? '',
-          opdHours: d.opdHours ?? undefined,
+          ...(d.phone !== undefined ? { phone: d.phone } : {}),
+          ...(d.address !== undefined ? { address: d.address } : {}),
+          ...(d.tagline !== undefined ? { tagline: d.tagline } : {}),
+          ...(d.logoUrl !== undefined ? { logoUrl: d.logoUrl } : {}),
+          ...(d.brandColor !== undefined ? { brandColor: d.brandColor } : {}),
+          ...(d.upiId !== undefined ? { upiId: d.upiId } : {}),
+          ...(d.opdHours !== undefined ? { opdHours: d.opdHours } : {}),
         },
       });
       return NextResponse.json({ clinic });

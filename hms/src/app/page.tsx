@@ -1,26 +1,26 @@
 import Link from 'next/link';
 import { ArrowRight, Activity, ShieldCheck, Stethoscope, FileText } from 'lucide-react';
 import { AnimatedIcon } from '@/components/ui/animated-icon';
-import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 
 export default function HomePage() {
   return (
     <div className="min-h-screen bg-[#f6f5f4] text-[#111111]">
       <header className="sticky top-0 z-40 h-16 border-b border-black/[0.08] bg-[#ffffff]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-6 sm:px-10">
-          <span className="text-[16px] font-semibold tracking-[-0.015em] text-[#000000]">
+        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-10">
+          <span className="whitespace-nowrap text-[15px] font-semibold tracking-[-0.015em] text-[#000000] sm:text-[16px]">
             QueueFlow HMS
           </span>
-          <div className="flex items-center gap-4 text-[14px] font-medium">
-            <Link href="/track/sanjeevani-hospital" className="text-black/55 hover:text-black">
+          <div className="flex items-center gap-3 text-[13px] font-medium sm:gap-4 sm:text-[14px]">
+            <Link href="/track/sanjeevani-hospital" className="whitespace-nowrap text-black/55 hover:text-black">
               Live Tracker
             </Link>
-            <Link href="/book/sanjeevani-hospital" className="text-black/55 hover:text-black">
+            <Link href="/book/sanjeevani-hospital" className="hidden whitespace-nowrap text-black/55 hover:text-black sm:inline">
               QR Self-Book
             </Link>
-            <Link href="/login">
-              <Button size="sm">Hospital Login</Button>
+            <Link href="/login" className={buttonVariants({ size: 'sm' })}>
+              Hospital Login
             </Link>
           </div>
         </div>

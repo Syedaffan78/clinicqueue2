@@ -156,7 +156,11 @@ export default function SettingsPage() {
                         </TableCell>
                         {(['canRead', 'canCreate', 'canUpdate', 'canDelete'] as const).map((field) => (
                           <TableCell key={field}>
-                            <Switch checked={perm[field]} onCheckedChange={() => toggle(field)} />
+                            <Switch
+                              aria-label={`${mod.label} ${field.replace('can', '')}`}
+                              checked={perm[field]}
+                              onCheckedChange={() => toggle(field)}
+                            />
                           </TableCell>
                         ))}
                       </TableRow>
@@ -248,20 +252,20 @@ export default function SettingsPage() {
                 }}
               >
                 <div>
-                  <label className="mb-1 block text-[12px] font-medium text-[#615d59]">Hospital / Clinic Name</label>
-                  <Input value={clinicForm.name} onChange={(e) => setClinicForm({ ...clinicForm, name: e.target.value })} required />
+                  <label htmlFor="clinic-name" className="mb-1 block text-[12px] font-medium text-[#615d59]">Hospital / Clinic Name</label>
+                  <Input id="clinic-name" value={clinicForm.name} onChange={(e) => setClinicForm({ ...clinicForm, name: e.target.value })} required />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[12px] font-medium text-[#615d59]">Contact Phone</label>
-                  <Input value={clinicForm.phone} onChange={(e) => setClinicForm({ ...clinicForm, phone: e.target.value })} placeholder="+91 98450 77880" />
+                  <label htmlFor="clinic-phone" className="mb-1 block text-[12px] font-medium text-[#615d59]">Contact Phone</label>
+                  <Input id="clinic-phone" value={clinicForm.phone} onChange={(e) => setClinicForm({ ...clinicForm, phone: e.target.value })} placeholder="+91 98450 77880" />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[12px] font-medium text-[#615d59]">UPI ID (for Invoice QR)</label>
-                  <Input value={clinicForm.upiId} onChange={(e) => setClinicForm({ ...clinicForm, upiId: e.target.value })} placeholder="hospital@upi" />
+                  <label htmlFor="clinic-upi" className="mb-1 block text-[12px] font-medium text-[#615d59]">UPI ID (for Invoice QR)</label>
+                  <Input id="clinic-upi" value={clinicForm.upiId} onChange={(e) => setClinicForm({ ...clinicForm, upiId: e.target.value })} placeholder="hospital@upi" />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[12px] font-medium text-[#615d59]">OPD Hours</label>
-                  <Input value={clinicForm.opdHours} onChange={(e) => setClinicForm({ ...clinicForm, opdHours: e.target.value })} />
+                  <label htmlFor="clinic-hours" className="mb-1 block text-[12px] font-medium text-[#615d59]">OPD Hours</label>
+                  <Input id="clinic-hours" value={clinicForm.opdHours} onChange={(e) => setClinicForm({ ...clinicForm, opdHours: e.target.value })} />
                 </div>
                 <div className="flex items-center gap-3 pt-1">
                   <Button type="submit" disabled={patch.isPending}>

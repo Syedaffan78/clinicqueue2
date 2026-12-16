@@ -33,7 +33,7 @@ export function PhoneInput({
   onPatientFound,
   enableLookup = true,
   autoFocus = false,
-  placeholder = '10-digit mobile (opens numpad)',
+  placeholder = '10-digit mobile',
 }: PhoneInputProps) {
   const [lookingUp, setLookingUp] = useState(false);
   const [matched, setMatched] = useState<LookedUpPatient | null>(null);
@@ -119,7 +119,8 @@ export function PhoneInput({
               Returning Patient · {matched.name} ({matched.mrn})
             </div>
             <div className="text-[12px] text-[#615d59] tabular-nums">
-              {matched._count.queueTokens} past visits · {matched._count.invoices ?? 0} invoices
+              {matched._count.queueTokens} past {matched._count.queueTokens === 1 ? 'visit' : 'visits'} ·{' '}
+              {matched._count.invoices ?? 0} {(matched._count.invoices ?? 0) === 1 ? 'invoice' : 'invoices'}
             </div>
           </div>
         </div>

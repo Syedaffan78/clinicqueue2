@@ -9,6 +9,7 @@ import {
   LayoutGrid,
   Search,
   Settings,
+  Shield,
   Stethoscope,
   Users,
 } from 'lucide-react';
@@ -29,7 +30,13 @@ const ITEMS: Array<PaletteItem & { icon: typeof Activity }> = [
   { label: 'Hospital Branding & Shifts', href: '/app/settings', moduleKey: 'SETTINGS', icon: Settings },
 ];
 
-export function CommandPalette({ allowedModules }: { allowedModules: string[] }) {
+export function CommandPalette({
+  allowedModules,
+  isSuperAdmin = false,
+}: {
+  allowedModules: string[];
+  isSuperAdmin?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
 
@@ -38,15 +45,24 @@ export function CommandPalette({ allowedModules }: { allowedModules: string[] })
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setOpen(false);
       }
     };
+    const onOpen = () => setOpen(true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('open-command-palette', onOpen);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('open-command-palette', onOpen);
+    };
   }, []);
 
   if (!open) return null;
 
-  const visible = ITEMS.filter((i) => !i.moduleKey || allowedModules.includes(i.moduleKey));
+  const visible = isSuperAdmin
+    ? [{ label: 'Super Admin Console', href: '/superadmin', icon: Shield }]
+    : ITEMS.filter((i) => !i.moduleKey || allowedModules.includes(i.moduleKey));
 
   return (
     <div

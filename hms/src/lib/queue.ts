@@ -114,7 +114,13 @@ export async function allocateTokenTx(params: {
           allergies,
         },
       });
-    } else if (gender || age !== null || bloodGroup || allergies) {
+    } else if (
+      (patientName.trim() && patientName.trim() !== patient.name) ||
+      gender ||
+      age !== null ||
+      bloodGroup ||
+      allergies
+    ) {
       patient = await tx.patient.update({
         where: { id: patient.id },
         data: {

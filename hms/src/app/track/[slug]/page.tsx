@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { Activity, Clock } from 'lucide-react';
 import { AnimatedIcon } from '@/components/ui/animated-icon';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { padToken } from '@/lib/domain';
 
@@ -38,7 +38,8 @@ export default function PublicTrackPage() {
       if (!res.ok) throw new Error('Queue unavailable');
       return res.json();
     },
-    refetchInterval: 4000,
+    retry: false,
+    refetchInterval: (query) => (query.state.error ? false : 4000),
   });
 
   if (isLoading) {
@@ -75,8 +76,8 @@ export default function PublicTrackPage() {
               </h1>
             </div>
           </div>
-          <Link href={`/book/${slug}`}>
-            <Button size="sm">Book Token</Button>
+          <Link href={`/book/${slug}`} className={buttonVariants({ size: 'sm' })}>
+            Book Token
           </Link>
         </div>
 

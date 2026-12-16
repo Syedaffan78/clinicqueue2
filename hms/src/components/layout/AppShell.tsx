@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { signOut } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
@@ -57,9 +57,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const isSuperAdmin = data?.user.role === 'SUPER_ADMIN';
 
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 768px)');
+    const handleChange = () => {
+      if (mq.matches) setMobileOpen(false);
+    };
+    handleChange();
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
+
   return (
     <div className="min-h-screen bg-[#f6f5f4] text-[#111111]">
-      <CommandPalette allowedModules={allowedModules} />
+      <CommandPalette allowedModules={allowedModules} isSuperAdmin={isSuperAdmin} />
 
       <header className="sticky top-0 z-40 h-16 border-b border-black/[0.08] bg-[#ffffff]/90 backdrop-blur-md">
         <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-4 sm:px-8">
@@ -135,9 +145,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {data.user.role.replace('_', ' ')}
               </Badge>
             )}
-            <span className="hidden items-center gap-1 rounded-[8px] border border-black/[0.08] bg-[#f6f5f4] px-2.5 py-1 text-[12px] text-[#615d59] lg:inline-flex">
+            <button
+              type="button"
+              aria-label="Open command palette"
+              onClick={() => window.dispatchEvent(new CustomEvent('open-command-palette'))}
+              className="hidden items-center gap-1 rounded-[8px] border border-black/[0.08] bg-[#f6f5f4] px-2.5 py-1 text-[12px] text-[#615d59] hover:bg-[#e6f3fe] hover:text-[#0075de] cursor-pointer lg:inline-flex"
+            >
               <CommandIcon className="h-3 w-3" />K
-            </span>
+            </button>
             <Button
               variant="subtle"
               size="sm"

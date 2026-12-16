@@ -106,7 +106,7 @@ export default function ReceptionDeskPage() {
 
   const { data } = useQuery<QueueResponse>({
     queryKey: ['queue', shift],
-    queryFn: async () => (await fetch(`/api/queue?shift=${shift}`)).json(),
+    queryFn: async () => (await fetch(`/api/queue?shift=${shift}`, { cache: 'no-store' })).json(),
     refetchInterval: 3000,
   });
 
@@ -176,7 +176,7 @@ export default function ReceptionDeskPage() {
       setNotes('');
       setDiscount('0');
       setShowMoreFields(false);
-      qc.invalidateQueries({ queryKey: ['queue'] });
+      return qc.refetchQueries({ queryKey: ['queue'] });
     },
     onError: (err: Error) => setFormError(err.message),
   });
@@ -191,7 +191,50 @@ export default function ReceptionDeskPage() {
       if (!res.ok) throw new Error(await res.text());
       return res.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['queue'] }),
+    onSuccess: (_data, payload) => {
+      qc.setQueryData<QueueResponse>(['queue', shift], (old) => {
+        if (!old) return old;
+        if (payload.action === 'DOCTOR_STATE') {
+          return {
+            ...old,
+            doctors: old.doctors.map((d) =>
+              d.id === payload.doctorId ? { ...d, doctorState: String(payload.doctorState) } : d
+            ),
+          };
+        }
+        if (payload.action === 'MARK_DONE' || payload.action === 'SKIP') {
+          const nextStatus = payload.action === 'MARK_DONE' ? 'DONE' : 'SKIPPED';
+          return {
+            ...old,
+            tokens: old.tokens.map((t) => (t.id === payload.tokenId ? { ...t, status: nextStatus } : t)),
+          };
+        }
+        if (payload.action === 'RECALL') {
+          return {
+            ...old,
+            tokens: old.tokens.map((t) => (t.id === payload.tokenId ? { ...t, status: 'WAITING' } : t)),
+          };
+        }
+        if (payload.action === 'CALL_NEXT') {
+          const docId = payload.doctorId;
+          let promoted = false;
+          return {
+            ...old,
+            tokens: old.tokens.map((t) => {
+              if (t.doctorId !== docId) return t;
+              if (t.status === 'SERVING') return { ...t, status: 'DONE' };
+              if (!promoted && t.status === 'WAITING') {
+                promoted = true;
+                return { ...t, status: 'SERVING' };
+              }
+              return t;
+            }),
+          };
+        }
+        return old;
+      });
+      return qc.refetchQueries({ queryKey: ['queue'] });
+    },
   });
 
   const timingsMutation = useMutation({
@@ -206,7 +249,7 @@ export default function ReceptionDeskPage() {
     },
     onSuccess: () => {
       setTimingsOpen(false);
-      qc.invalidateQueries({ queryKey: ['queue'] });
+      return qc.refetchQueries({ queryKey: ['queue'] });
     },
   });
 
@@ -237,7 +280,8 @@ export default function ReceptionDeskPage() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-[13px] text-[#757575] tabular-nums">
-              {data?.dateKey ?? 'Today'} · {shift} Shift · Avg {data?.avgMins ?? 10}m · {data?.clinic?.opdHours}
+              {data?.dateKey ?? 'Today'} · {shift} Shift · Avg {data?.avgMins ?? 10}m
+              {data?.clinic?.opdHours ? ` · ${data.clinic.opdHours}` : ''}
             </p>
             <h1 className="text-[30px] font-semibold tracking-[-0.02em] text-[#111111]">
               OPD Reception Desk
@@ -486,6 +530,7 @@ export default function ReceptionDeskPage() {
               {serving && (
                 <Button
                   variant="subtle"
+                  aria-label="Complete current patient"
                   onClick={() => actionMutation.mutate({ action: 'MARK_DONE', tokenId: serving.id })}
                 >
                   <CheckCircle2 className="h-4 w-4" />

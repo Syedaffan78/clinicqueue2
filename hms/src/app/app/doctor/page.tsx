@@ -39,7 +39,7 @@ export default function DoctorOpdConsolePage() {
 
   const { data } = useQuery<DoctorQueueResponse>({
     queryKey: ['queue', shift],
-    queryFn: async () => (await fetch(`/api/queue?shift=${shift}`)).json(),
+    queryFn: async () => (await fetch(`/api/queue?shift=${shift}`, { cache: 'no-store' })).json(),
     refetchInterval: 3000,
   });
 
@@ -58,7 +58,43 @@ export default function DoctorOpdConsolePage() {
       if (!res.ok) throw new Error(await res.text());
       return res.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['queue'] }),
+    onSuccess: (_data, payload) => {
+      qc.setQueryData<DoctorQueueResponse>(['queue', shift], (old) => {
+        if (!old) return old;
+        if (payload.action === 'DOCTOR_STATE') {
+          return {
+            ...old,
+            doctors: old.doctors.map((d) =>
+              d.id === payload.doctorId ? { ...d, doctorState: String(payload.doctorState) } : d
+            ),
+          };
+        }
+        if (payload.action === 'MARK_DONE') {
+          return {
+            ...old,
+            tokens: old.tokens.map((t) => (t.id === payload.tokenId ? { ...t, status: 'DONE' } : t)),
+          };
+        }
+        if (payload.action === 'CALL_NEXT') {
+          const docId = payload.doctorId;
+          let promoted = false;
+          return {
+            ...old,
+            tokens: old.tokens.map((t) => {
+              if (t.doctorId !== docId) return t;
+              if (t.status === 'SERVING') return { ...t, status: 'DONE' };
+              if (!promoted && t.status === 'WAITING') {
+                promoted = true;
+                return { ...t, status: 'SERVING' };
+              }
+              return t;
+            }),
+          };
+        }
+        return old;
+      });
+      return qc.refetchQueries({ queryKey: ['queue'] });
+    },
   });
 
   return (

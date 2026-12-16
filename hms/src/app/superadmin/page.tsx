@@ -442,7 +442,7 @@ export default function SuperAdminPage() {
               </p>
               <div className="grid gap-3 sm:grid-cols-3">
                 <Input
-                  placeholder="Doctor Name (e.g. Dr. Priya Nair) *"
+                  placeholder="Doctor Name *"
                   value={form.doctorName}
                   onChange={(e) => setForm({ ...form, doctorName: e.target.value })}
                   required
@@ -695,6 +695,7 @@ export default function SuperAdminPage() {
                       Renew +30d
                     </Button>
                     <select
+                      aria-label="Subscription plan"
                       className="h-9 rounded-[8px] border border-black/[0.12] px-3 text-[13px]"
                       value={selected.plan}
                       onChange={(e) =>
@@ -724,6 +725,7 @@ export default function SuperAdminPage() {
                             <div className="text-[12px] text-[#707070]">{mod.description}</div>
                           </div>
                           <Switch
+                            aria-label={`${mod.label} module`}
                             checked={enabled}
                             onCheckedChange={(checked) =>
                               patchMutation.mutate({
@@ -750,6 +752,7 @@ export default function SuperAdminPage() {
                           <div className="flex items-center gap-2">
                             <Badge variant={u.role === 'DOCTOR' ? 'blue' : 'neutral'}>{u.role}</Badge>
                             <Switch
+                              aria-label={`Toggle ${u.name} active status`}
                               checked={u.isActive}
                               onCheckedChange={(checked) =>
                                 patchMutation.mutate({
