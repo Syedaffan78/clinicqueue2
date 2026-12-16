@@ -1,11 +1,11 @@
 import http from 'node:http';
-import makeWASocket, {
-  DisconnectReason,
-  fetchLatestBaileysVersion,
-  useMultiFileAuthState,
-} from '@whiskeysockets/baileys';
+import * as baileys from '@whiskeysockets/baileys';
 import QRCode from 'qrcode';
 import qrcodeTerminal from 'qrcode-terminal';
+
+const makeWASocket =
+  baileys.default?.default || baileys.default || baileys.makeWASocket;
+const { DisconnectReason, fetchLatestBaileysVersion, useMultiFileAuthState } = baileys;
 
 const PORT = Number(process.env.PORT || process.env.WA_BRIDGE_PORT || 4001);
 const SECRET = process.env.WHATSAPP_WEBHOOK_SECRET || '';
@@ -14,16 +14,28 @@ let sock = null;
 let ready = false;
 let latestQr = '';
 let lastError = '';
+let step = 'initializing';
 
 async function startWhatsApp() {
+  step = 'loading_auth';
+  console.log('[WA] Loading auth state...');
   const { state, saveCreds } = await useMultiFileAuthState('.whatsapp-auth');
-  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: [2, 3000, 1015901307] }));
 
+  step = 'fetching_version';
+  console.log('[WA] Fetching latest WhatsApp Web version...');
+  const { version } = await fetchLatestBaileysVersion().catch((e) => {
+    console.warn('[WA] Version fetch fallback:', e?.message);
+    return { version: [2, 3000, 1015901307] };
+  });
+  console.log('[WA] Using WA version:', version);
+
+  step = 'connecting_socket';
   sock = makeWASocket({
     version,
     auth: state,
     browser: ['QueueFlow OPD', 'Chrome', '1.0.0'],
     printQRInTerminal: false,
+    connectTimeoutMs: 30000,
   });
 
   sock.ev.on('creds.update', saveCreds);
@@ -33,22 +45,28 @@ async function startWhatsApp() {
     if (qr) {
       latestQr = qr;
       lastError = '';
-      console.log('\nScan this QR at http://localhost:' + PORT + '/qr or below with WhatsApp -> Linked Devices:\n');
+      step = 'qr_ready';
+      console.log('\n[WA] QR ready! Scan at http://localhost:' + PORT + '/qr or below:\n');
       qrcodeTerminal.generate(qr, { small: true });
     }
     if (connection === 'open') {
       ready = true;
       latestQr = '';
       lastError = '';
-      console.log('WhatsApp bridge connected and ready on port', PORT);
+      step = 'connected';
+      console.log('[WA] Connected and ready on port', PORT);
     } else if (connection === 'close') {
       ready = false;
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       lastError = lastDisconnect?.error?.message || `Disconnected (${statusCode ?? 'unknown'})`;
-      console.error('WhatsApp connection closed:', lastError);
+      step = 'closed';
+      console.error('[WA] Connection closed:', lastError);
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
       if (shouldReconnect) {
-        setTimeout(() => startWhatsApp().catch(console.error), 2000);
+        setTimeout(() => startWhatsApp().catch((e) => {
+          lastError = String(e);
+          console.error('[WA] Reconnect error:', e);
+        }), 2500);
       }
     }
   });
@@ -57,7 +75,7 @@ async function startWhatsApp() {
 const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && (req.url === '/' || req.url === '/health')) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, ready, hasQr: Boolean(latestQr), lastError }));
+    res.end(JSON.stringify({ ok: true, ready, step, hasQr: Boolean(latestQr), lastError }));
     return;
   }
 
@@ -68,7 +86,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (!latestQr) {
-      res.end(`<html><head><meta http-equiv="refresh" content="3"></head><body style="font-family:sans-serif;padding:40px;text-align:center"><h2>Waiting for QR code...</h2><p>${lastError ? `Status: ${lastError}` : 'Connecting to WhatsApp Web...'}</p><p>Refreshing automatically every 3s.</p></body></html>`);
+      res.end(`<html><head><meta http-equiv="refresh" content="3"></head><body style="font-family:sans-serif;padding:40px;text-align:center"><h2>Waiting for QR code...</h2><p>Step: <code>${step}</code></p><p>${lastError ? `Error: ${lastError}` : 'Connecting to WhatsApp Web...'}</p><p>Refreshing automatically every 3s.</p></body></html>`);
       return;
     }
     const dataUrl = await QRCode.toDataURL(latestQr, { width: 320, margin: 2 });
@@ -125,6 +143,6 @@ server.listen(PORT, () => {
   console.log(`WhatsApp bridge listening on port ${PORT}`);
   startWhatsApp().catch((err) => {
     lastError = String(err);
-    console.error(err);
+    console.error('[WA] Fatal start error:', err);
   });
 });
