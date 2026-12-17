@@ -2,9 +2,20 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 
+// Auth.js v5 sets a secure-prefixed cookie over HTTPS. Resolve the name from the
+// request so the session is read correctly on both http and https.
+const SESSION_COOKIE_NAMES = ['__Secure-authjs.session-token', 'authjs.session-token'];
+
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  const token = await getToken({ req, secret: process.env.AUTH_SECRET });
+  const cookieName =
+    SESSION_COOKIE_NAMES.find((name) => req.cookies.has(name)) ?? SESSION_COOKIE_NAMES[0];
+  const token = await getToken({
+    req,
+    secret: process.env.AUTH_SECRET,
+    cookieName,
+    secureCookie: cookieName.startsWith('__Secure-'),
+  });
   const role = token?.role as string | undefined;
 
   if (!token) {
