@@ -1,0 +1,300 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum PlanTier {
+  BASIC
+  PRO
+  ULTRA
+}
+
+enum ClinicStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum ModuleKey {
+  OPD_QUEUE
+  PATIENT_MASTER
+  OPD_BILLING
+  WHATSAPP_QR
+  SETTINGS
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  CLINIC_ADMIN
+  DOCTOR
+  RECEPTIONIST
+}
+
+enum TokenStatus {
+  WAITING
+  SERVING
+  DONE
+  SKIPPED
+  CANCELLED
+}
+
+enum TokenSource {
+  DESK
+  QR
+  WHATSAPP
+}
+
+enum InvoiceStatus {
+  UNPAID
+  PARTIAL
+  PAID
+}
+
+enum PaymentMethod {
+  UPI
+  CASH
+  CARD
+}
+
+enum PaymentIntentStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+  EXPIRED
+}
+
+model Clinic {
+  id            String       @id @default(cuid())
+  slug          String       @unique
+  name          String
+  phone         String       @default("")
+  address       String       @default("")
+  tagline       String       @default("")
+  logoUrl       String       @default("")
+  brandColor    String       @default("#0075de")
+  countryCode   String       @default("91")
+  timezone      String       @default("Asia/Kolkata")
+  opdHours      String       @default("9:30 AM - 1:30 PM · 5:30 PM - 8:30 PM")
+  shiftTimings  Json         @default("{\"Morning\":{\"start\":\"09:30\",\"end\":\"13:30\",\"enabled\":true},\"Evening\":{\"start\":\"17:30\",\"end\":\"20:30\",\"enabled\":true}}")
+  upiId         String       @default("")
+  plan          PlanTier     @default(BASIC)
+  status        ClinicStatus @default(ACTIVE)
+  planStartedAt DateTime     @default(now())
+  renewsAt      DateTime
+  graceDays     Int          @default(3)
+  maxDoctors     Int          @default(1)
+  dailyTokenCap  Int          @default(50)
+  opdBookingOpen Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  modules         ClinicModule[]
+  users           User[]
+  rolePermissions RolePermission[]
+  doctors         Doctor[]
+  patients        Patient[]
+  queueTokens     QueueToken[]
+  invoices        Invoice[]
+  auditLogs       AuditLog[]
+}
+
+model ClinicModule {
+  id        String    @id @default(cuid())
+  clinicId  String
+  moduleKey ModuleKey
+  enabled   Boolean   @default(true)
+  updatedAt DateTime  @updatedAt
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, moduleKey])
+  @@index([clinicId])
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         UserRole
+  clinicId     String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  clinic          Clinic?          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  doctor          Doctor?
+  userPermissions UserPermission[]
+  auditLogs       AuditLog[]
+
+  @@index([clinicId])
+}
+
+model RolePermission {
+  id        String    @id @default(cuid())
+  clinicId  String
+  role      UserRole
+  moduleKey ModuleKey
+  canRead   Boolean   @default(true)
+  canCreate Boolean   @default(false)
+  canUpdate Boolean   @default(false)
+  canDelete Boolean   @default(false)
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, role, moduleKey])
+  @@index([clinicId, role])
+}
+
+model UserPermission {
+  id        String    @id @default(cuid())
+  userId    String
+  moduleKey ModuleKey
+  canRead   Boolean   @default(true)
+  canCreate Boolean   @default(false)
+  canUpdate Boolean   @default(false)
+  canDelete Boolean   @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, moduleKey])
+  @@index([userId])
+}
+
+model Doctor {
+  id              String   @id @default(cuid())
+  clinicId        String
+  userId          String?  @unique
+  name            String
+  specialty       String   @default("General Physician")
+  consultationFee Int      @default(500)
+  defaultMins     Int      @default(10)
+  shifts          String[] @default(["Morning", "Evening"])
+  doctorState     String   @default("in")
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  clinic      Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  queueTokens QueueToken[]
+
+  @@index([clinicId])
+}
+
+model Patient {
+  id            String   @id @default(cuid())
+  clinicId      String
+  mrn           String
+  name          String
+  phone         String
+  gender        String   @default("")
+  age           Int?
+  bloodGroup    String   @default("")
+  allergies     String   @default("")
+  preferredLang String   @default("en")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  clinic      Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  queueTokens QueueToken[]
+  invoices    Invoice[]
+
+  @@unique([clinicId, phone])
+  @@unique([clinicId, mrn])
+  @@index([clinicId, name])
+}
+
+model QueueToken {
+  id          String      @id @default(cuid())
+  clinicId    String
+  doctorId    String
+  patientId   String
+  dateKey     String
+  shift       String      @default("Morning")
+  tokenNumber Int
+  status      TokenStatus @default(WAITING)
+  source      TokenSource @default(DESK)
+  notes       String      @default("")
+  calledAt    DateTime?
+  doneAt      DateTime?
+  createdAt   DateTime    @default(now())
+
+  clinic  Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  doctor  Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  patient Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  invoice Invoice?
+
+  @@unique([clinicId, doctorId, dateKey, shift, tokenNumber])
+  @@index([clinicId, dateKey, status])
+  @@index([clinicId, doctorId, dateKey, shift])
+  @@index([clinicId, createdAt])
+}
+
+model Invoice {
+  id            String         @id @default(cuid())
+  clinicId      String
+  patientId     String
+  queueTokenId  String?        @unique
+  invoiceNo     String
+  items         Json           @default("[]")
+  subtotal      Int            @default(0)
+  discount      Int            @default(0)
+  total         Int            @default(0)
+  status        InvoiceStatus  @default(UNPAID)
+  paymentMethod PaymentMethod?
+  paymentRef    String         @default("")
+  source        TokenSource    @default(DESK)
+  paidAt        DateTime?
+  createdAt     DateTime       @default(now())
+
+  clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient    Patient     @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  queueToken QueueToken? @relation(fields: [queueTokenId], references: [id], onDelete: SetNull)
+
+  @@unique([clinicId, invoiceNo])
+  @@index([clinicId, status])
+  @@index([clinicId, paidAt])
+  @@index([clinicId, paymentRef])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  clinicId   String?
+  userId     String?
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json     @default("{}")
+  createdAt  DateTime @default(now())
+
+  clinic Clinic? @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, createdAt])
+}
+
+model PaymentIntent {
+  id             String              @id @default(cuid())
+  idempotencyKey String              @unique
+  clinicId       String
+  doctorId       String
+  patientName    String
+  patientPhone   String
+  shift          String              @default("Morning")
+  amount         Int
+  paymentMethod  PaymentMethod       @default(UPI)
+  status         PaymentIntentStatus @default(PENDING)
+  providerRef    String              @default("")
+  utr            String              @default("")
+  queueTokenId   String?             @unique
+  expiresAt      DateTime
+  confirmedAt    DateTime?
+  createdAt      DateTime            @default(now())
+
+  @@index([clinicId, status])
+  @@index([providerRef])
+}

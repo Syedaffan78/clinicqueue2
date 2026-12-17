@@ -1,0 +1,11 @@
+{
+  "name": "clinicqueue2-workspace",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix hms run dev",
+    "build": "npm --prefix hms run build",
+    "start": "npm --prefix hms run start",
+    "test": "npm --prefix hms test",
+    "typecheck": "npm --prefix hms run typecheck"
+  }
+}

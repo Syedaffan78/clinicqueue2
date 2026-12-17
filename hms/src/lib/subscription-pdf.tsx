@@ -1,0 +1,176 @@
+import { Document, Page, StyleSheet, Text, View, renderToBuffer } from '@react-pdf/renderer';
+import type { PlanTier } from '@prisma/client';
+import { PLAN_ENTITLEMENTS } from '@/lib/domain';
+
+export interface SubscriptionInvoiceInput {
+  clinicName: string;
+  clinicSlug: string;
+  plan: PlanTier;
+  renewsAt: Date;
+  recipientName: string;
+  recipientEmail: string;
+}
+
+const styles = StyleSheet.create({
+  page: {
+    padding: 36,
+    fontSize: 10,
+    fontFamily: 'Helvetica',
+    color: '#111111',
+    backgroundColor: '#ffffff',
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e5e5e5',
+    paddingBottom: 14,
+    marginBottom: 20,
+  },
+  brandTitle: {
+    fontSize: 16,
+    fontWeight: 700,
+    color: '#0075de',
+  },
+  muted: {
+    fontSize: 9,
+    color: '#615d59',
+    marginTop: 2,
+  },
+  badge: {
+    fontSize: 9,
+    fontWeight: 700,
+    color: '#047857',
+    backgroundColor: '#d1fae5',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 4,
+    alignSelf: 'flex-start',
+  },
+  section: {
+    marginBottom: 18,
+  },
+  label: {
+    fontSize: 8,
+    color: '#757575',
+    textTransform: 'uppercase',
+    marginBottom: 3,
+  },
+  value: {
+    fontSize: 11,
+    fontWeight: 700,
+  },
+  tableHeader: {
+    flexDirection: 'row',
+    backgroundColor: '#f6f5f4',
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    fontSize: 9,
+    fontWeight: 700,
+    color: '#615d59',
+  },
+  tableRow: {
+    flexDirection: 'row',
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0efed',
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    fontSize: 10,
+  },
+  totalRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    borderTopWidth: 1.5,
+    borderTopColor: '#111111',
+    paddingTop: 10,
+    marginTop: 10,
+    fontSize: 12,
+    fontWeight: 700,
+  },
+  footer: {
+    marginTop: 32,
+    borderTopWidth: 1,
+    borderTopColor: '#e5e5e5',
+    paddingTop: 10,
+    fontSize: 8,
+    color: '#757575',
+  },
+});
+
+export async function generateSubscriptionInvoicePdf(input: SubscriptionInvoiceInput): Promise<{
+  filename: string;
+  buffer: Buffer;
+}> {
+  const ent = PLAN_ENTITLEMENTS[input.plan];
+  const issuedDate = new Date().toISOString().slice(0, 10);
+  const renewDate = input.renewsAt.toISOString().slice(0, 10);
+  const invoiceNo = `SUB-${input.clinicSlug.toUpperCase().slice(0, 6)}-${issuedDate.replace(/-/g, '')}`;
+
+  const doc = (
+    <Document>
+      <Page size="A4" style={styles.page}>
+        <View style={styles.header}>
+          <View>
+            <Text style={styles.brandTitle}>QueueFlow HMS</Text>
+            <Text style={styles.muted}>Hospital OPD &amp; Queue Platform · Subscription Invoice</Text>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={styles.badge}>ACTIVE · {input.plan}</Text>
+            <Text style={styles.muted}>{invoiceNo}</Text>
+            <Text style={styles.muted}>Issued: {issuedDate}</Text>
+          </View>
+        </View>
+
+        <View style={[styles.section, { flexDirection: 'row', justifyContent: 'space-between' }]}>
+          <View>
+            <Text style={styles.label}>Billed Hospital</Text>
+            <Text style={styles.value}>{input.clinicName}</Text>
+            <Text style={styles.muted}>Workspace ID: {input.clinicSlug}</Text>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={styles.label}>Account Holder</Text>
+            <Text style={styles.value}>{input.recipientName}</Text>
+            <Text style={styles.muted}>{input.recipientEmail}</Text>
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <View style={styles.tableHeader}>
+            <Text style={{ flex: 3 }}>Subscription Plan &amp; Entitlements</Text>
+            <Text style={{ flex: 1.5 }}>Validity</Text>
+            <Text style={{ flex: 1, textAlign: 'right' }}>Amount</Text>
+          </View>
+          <View style={styles.tableRow}>
+            <View style={{ flex: 3 }}>
+              <Text style={{ fontWeight: 700 }}>QueueFlow HMS — {input.plan} Plan</Text>
+              <Text style={styles.muted}>
+                Up to {ent.maxDoctors} Active Doctors · {ent.dailyTokenCap} Daily OPD Tokens
+              </Text>
+            </View>
+            <Text style={{ flex: 1.5, color: '#615d59' }}>
+              Until {renewDate}
+            </Text>
+            <Text style={{ flex: 1, textAlign: 'right', fontWeight: 700 }}>
+              INR {ent.priceMonthlyInr.toLocaleString('en-IN')}
+            </Text>
+          </View>
+
+          <View style={styles.totalRow}>
+            <Text>Total Monthly Plan</Text>
+            <Text>INR {ent.priceMonthlyInr.toLocaleString('en-IN')}</Text>
+          </View>
+        </View>
+
+        <Text style={styles.footer}>
+          Generated by QueueFlow HMS · Multi-Hospital OPD Platform. For billing support, contact your Super Admin.
+        </Text>
+      </Page>
+    </Document>
+  );
+
+  const buffer = await renderToBuffer(doc);
+  return {
+    filename: `QueueFlow-Subscription-${input.clinicSlug}.pdf`,
+    buffer: Buffer.from(buffer),
+  };
+}
