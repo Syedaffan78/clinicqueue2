@@ -1,124 +1,106 @@
 import Link from 'next/link';
-import { ArrowRight, Activity, ShieldCheck, Stethoscope, FileText } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { AnimatedIcon } from '@/components/ui/animated-icon';
 import { buttonVariants } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen bg-[#f6f5f4] text-[#111111]">
-      <header className="sticky top-0 z-40 h-16 border-b border-black/[0.08] bg-[#ffffff]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-10">
-          <span className="whitespace-nowrap text-[15px] font-semibold tracking-[-0.015em] text-[#000000] sm:text-[16px]">
-            QueueFlow HMS
-          </span>
-          <div className="flex items-center gap-3 text-[13px] font-medium sm:gap-4 sm:text-[14px]">
-            <Link href="/track/sanjeevani-hospital" className="whitespace-nowrap text-black/55 hover:text-black">
-              Live Tracker
-            </Link>
-            <Link href="/book/sanjeevani-hospital" className="hidden whitespace-nowrap text-black/55 hover:text-black sm:inline">
-              QR Self-Book
+    <div className="flex min-h-screen flex-col bg-[var(--color-paper-warmth)] text-[var(--color-charcoal)]">
+      {/* Minimal Apple-style Top Bar */}
+      <header className="sticky top-0 z-40 h-16 border-b border-black/[0.06] bg-[var(--color-pure-white)]/85 backdrop-blur-md">
+        <div className="mx-auto flex h-full max-w-[1160px] items-center justify-between gap-3 px-4 sm:px-8">
+          <Link
+            href="/"
+            className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] text-[var(--color-ink-black)]"
+          >
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--color-notion-blue)] text-[12px] font-bold text-white">
+              QF
+            </span>
+            QueueFlow
+          </Link>
+          <div className="flex items-center gap-4 text-[13px] font-medium">
+            <Link
+              href="/track"
+              className="whitespace-nowrap text-[var(--color-graphite)] transition hover:text-[var(--color-ink-black)]"
+            >
+              Live Board
             </Link>
             <Link href="/login" className={buttonVariants({ size: 'sm' })}>
-              Hospital Login
+              Sign in
             </Link>
           </div>
         </div>
       </header>
 
-      {/* Hero on #f6f5f4 Paper Warmth */}
-      <section className="mx-auto max-w-[1120px] px-6 py-20 text-center">
-        <h1 className="text-[48px] font-bold leading-[1.06] tracking-[-2.016px] text-[#000000] sm:text-[72px]">
-          Where clinics{' '}
-          <span className="inline-block rounded-full bg-[#ffb110] px-6 py-1 text-[#000000]">
-            run
-          </span>{' '}
-          together.
-        </h1>
-        <p className="mx-auto mt-6 max-w-[620px] font-serif text-[18px] leading-[1.56] text-[#615d59]">
-          Streamlined Hospital OPD Queue &amp; Booking — Super Admin hospital branding, role-aligned receptionists, online fee checkout, automatic WhatsApp links, and branded cash &amp; online invoices.
-        </p>
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-          <Link
-            href="/login"
-            className="inline-flex h-12 items-center gap-2 rounded-[10px] bg-[#0075de] px-6 text-[15px] font-semibold text-white transition hover:bg-[#0062ba]"
+      {/* Apple-Standard Split Editorial Hero */}
+      <main className="mx-auto flex w-full max-w-[1160px] flex-1 items-center px-4 py-12 sm:px-8 lg:py-16">
+        <div className="grid w-full items-center gap-10 lg:grid-cols-12 lg:gap-14">
+          {/* Left: Calm Editorial Copy & Primary CTA */}
+          <div className="animate-reveal-mask space-y-6 text-center lg:col-span-6 lg:text-left">
+            <div className="inline-flex items-center gap-2 rounded-full border border-black/[0.08] bg-[var(--color-pure-white)] px-3.5 py-1 text-[12px] font-medium text-[var(--color-graphite)]">
+              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse-soft" />
+              Clinic Care Platform
+            </div>
+
+            <h1 className="text-[42px] font-semibold leading-[1.05] tracking-[-0.035em] text-[var(--color-ink-black)] sm:text-[58px]">
+              Seamless care, from arrival to consultation.
+            </h1>
+
+            <p className="mx-auto max-w-[440px] text-[17px] leading-[1.6] text-[var(--color-graphite)] lg:mx-0">
+              A calm, unified workspace built for modern clinics, doctors, and patients.
+            </p>
+
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2 lg:justify-start">
+              <Link href="/login" className={buttonVariants({ size: 'lg', className: 'px-7' })}>
+                Sign in to Workspace
+                <AnimatedIcon icon={ArrowRight} motion="hover-nudge" className="h-4 w-4" />
+              </Link>
+              <Link
+                href="/track"
+                className={buttonVariants({ variant: 'subtle', size: 'lg', className: 'px-7' })}
+              >
+                View Live Queue
+              </Link>
+            </div>
+          </div>
+
+          {/* Right: Clean Animated Hospital Team Stage */}
+          <div
+            className="animate-reveal-mask lg:col-span-6"
+            style={{ animationDelay: '90ms' }}
           >
-            Sign in to Workspace
-            <AnimatedIcon icon={ArrowRight} motion="hover-nudge" className="h-4 w-4" />
-          </Link>
-          <Link
-            href="/track/sanjeevani-hospital"
-            className="inline-flex h-12 items-center gap-2 rounded-[10px] border border-black/[0.12] bg-white px-6 text-[15px] font-semibold text-[#111111] transition hover:bg-[#f6f5f4]"
-          >
-            View Live Patient Board
-          </Link>
+            <div className="relative overflow-hidden rounded-[28px] border border-black/[0.08] bg-[var(--color-pure-white)] p-6 sm:p-8">
+              <div className="pointer-events-none absolute inset-x-8 top-0 h-28 rounded-b-full bg-[var(--color-sky-tint)]/55 blur-2xl" />
+              <div className="relative grid grid-cols-2 items-center gap-4">
+                <div className="overflow-hidden rounded-[18px] border border-black/[0.06] bg-[var(--color-paper-warmth)]/60 p-3 animate-mascot-float">
+                  <img
+                    src="/illustrations/reception-empty.jpg"
+                    alt="Clinic Reception"
+                    className="h-44 w-full object-contain sm:h-52"
+                  />
+                </div>
+                <div
+                  className="overflow-hidden rounded-[18px] border border-black/[0.06] bg-[var(--color-paper-warmth)]/60 p-3 animate-mascot-float"
+                  style={{ animationDelay: '0.7s' }}
+                >
+                  <div className="h-44 w-full overflow-hidden rounded-[12px] sm:h-52">
+                    <img
+                      src="/illustrations/doctors-empty.png"
+                      alt="Medical Team"
+                      className="h-full w-full scale-[1.28] object-cover object-[50%_15%]"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-      </section>
+      </main>
 
-      {/* Accent & White Feature Grid */}
-      <section className="mx-auto max-w-[1440px] px-6 pb-20 sm:px-10">
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
-          <Card surface="white" className="flex flex-col justify-between">
-            <div>
-              <AnimatedIcon icon={Activity} className="h-6 w-6 text-[#0075de]" />
-              <h2 className="mt-4 text-[22px] font-bold tracking-[-0.242px] text-[#000000]">
-                10-Digit Recall
-              </h2>
-              <p className="mt-2 text-[16px] leading-[1.5] text-[#615d59]">
-                Mobile numpad opens automatically; returning patients auto-fill from past DB records.
-              </p>
-            </div>
-            <Link href="/book/sanjeevani-hospital" className="mt-5 text-[14px] font-medium text-[#0075de] hover:underline">
-              Try QR check-in →
-            </Link>
-          </Card>
-
-          <Card surface="marigold" className="flex flex-col justify-between">
-            <div>
-              <AnimatedIcon icon={Stethoscope} className="h-6 w-6 text-[#000000]" />
-              <h2 className="mt-4 text-[22px] font-bold tracking-[-0.242px] text-[#000000]">
-                OPD Queue &amp; Shifts
-              </h2>
-              <p className="mt-2 text-[16px] leading-[1.5] text-[#000000]/80">
-                1-click walk-in tokens, doctor availability status, and Morning/Evening shift timings.
-              </p>
-            </div>
-            <Link href="/login" className="mt-5 text-[14px] font-medium text-[#000000] hover:underline">
-              Open Console →
-            </Link>
-          </Card>
-
-          <Card surface="white" className="flex flex-col justify-between">
-            <div>
-              <AnimatedIcon icon={FileText} className="h-6 w-6 text-[#0075de]" />
-              <h2 className="mt-4 text-[22px] font-bold tracking-[-0.242px] text-[#000000]">
-                Instant Invoice PDF
-              </h2>
-              <p className="mt-2 text-[16px] leading-[1.5] text-[#615d59]">
-                Itemized hospital PDF invoices with embedded UPI QR codes generated on demand.
-              </p>
-            </div>
-            <Link href="/login" className="mt-5 text-[14px] font-medium text-[#0075de] hover:underline">
-              Explore Billing →
-            </Link>
-          </Card>
-
-          <Card surface="midnight" className="flex flex-col justify-between">
-            <div>
-              <AnimatedIcon icon={ShieldCheck} className="h-6 w-6 text-[#62aef0]" />
-              <h2 className="mt-4 text-[22px] font-bold tracking-[-0.242px] text-[#ffffff]">
-                Multi-Tenant RBAC
-              </h2>
-              <p className="mt-2 text-[16px] leading-[1.5] text-white/75">
-                Super Admin toggles service modules per hospital; clinics manage role permissions.
-              </p>
-            </div>
-            <Link href="/superadmin" className="mt-5 text-[14px] font-medium text-[#62aef0] hover:underline">
-              Super Admin →
-            </Link>
-          </Card>
-        </div>
-      </section>
+      {/* Minimal Quiet Footer */}
+      <footer className="border-t border-black/[0.06] py-5 text-center text-[12px] text-[var(--color-stone)]">
+        QueueFlow HMS · Modern Clinic Workspace
+      </footer>
     </div>
   );
 }

@@ -2,13 +2,19 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDefaultRolePermissions,
   computeAvgMins,
+  formatInvoiceNo,
   formatOpdHoursFromShifts,
   isClinicPaused,
+  isValidEmail,
+  isValidPaymentRef,
   isValidPhone10,
+  isValidSlug,
+  isValidUpiId,
   normalizePhone10,
   padToken,
   PLAN_ENTITLEMENTS,
   RECEPTIONIST_PRESETS,
+  sanitizeDigits,
 } from './domain';
 import {
   buildBookingWhatsAppPayload,
@@ -16,6 +22,10 @@ import {
   signInvoicePublicAccess,
   verifyInvoicePublicAccess,
 } from './whatsapp';
+import { checkRateLimit } from './rate-limit';
+import { emitClinicEvent, subscribeClinicEvents } from './events';
+import { validateEmailSyntax } from './email-validator';
+import { buildWelcomeEmailHtml } from './email';
 
 describe('domain rules', () => {
   it('enforces 3-day grace period before pausing clinic', () => {
@@ -108,9 +118,74 @@ describe('domain rules', () => {
     expect(verifyInvoicePublicAccess('inv-123', 'bad-sig')).toBe(false);
   });
 
-  it('normalizes and validates 10-digit patient mobile numbers', () => {
+  it('normalizes and validates 10-digit patient mobile numbers and clinic fields', () => {
     expect(normalizePhone10('+91 98450-11223')).toBe('9845011223');
     expect(isValidPhone10('9845011223')).toBe(true);
     expect(isValidPhone10('984501122')).toBe(false);
+    expect(isValidPhone10('0000000000')).toBe(false);
+    expect(isValidEmail('admin@sanjeevani.hms')).toBe(true);
+    expect(isValidEmail('not-an-email')).toBe(false);
+    expect(isValidUpiId('clinic@okaxis')).toBe(true);
+    expect(isValidUpiId('invalid-upi')).toBe(false);
+    expect(isValidSlug('sanjeevani-hospital')).toBe(true);
+    expect(isValidSlug('Bad Slug!')).toBe(false);
+    expect(sanitizeDigits('+91 98abc45011223', 10)).toBe('9198450112');
+    expect(isValidPaymentRef('UPI', '435219876543')).toBe(true);
+    expect(isValidPaymentRef('UPI', '123')).toBe(false);
+    expect(isValidPaymentRef('CARD', '4829')).toBe(true);
+    expect(isValidPaymentRef('CARD', '12')).toBe(false);
+  });
+
+  it('formats hospital-date-patient invoice numbers and enforces rate limits', () => {
+    expect(formatInvoiceNo('Sanjeevani Hospital', '2026-12-17', 'MRN-00012')).toBe('SANJ-20261217-00012');
+    expect(formatInvoiceNo('City Care', '2026-12-17', 'MRN-00005', 2)).toBe('CITY-20261217-00005-2');
+
+    const key = `test-rl-${Date.now()}`;
+    expect(checkRateLimit(key, 2, 60_000).ok).toBe(true);
+    expect(checkRateLimit(key, 2, 60_000).ok).toBe(true);
+    expect(checkRateLimit(key, 2, 60_000).ok).toBe(false);
+  });
+
+  it('delivers clinic-scoped pub/sub events and cleans up listeners', () => {
+    const received: string[] = [];
+    const unsub = subscribeClinicEvents('clinic-abc', (ev) => received.push(ev.type));
+    emitClinicEvent('clinic-abc', 'queue_updated');
+    emitClinicEvent('clinic-other', 'queue_updated');
+    unsub();
+    emitClinicEvent('clinic-abc', 'opd_status_changed');
+    expect(received).toEqual(['queue_updated']);
+  });
+
+  it('validates email syntax/disposable domains and renders minimal welcome templates', () => {
+    expect(validateEmailSyntax('dr.meera@sanjeevani.hms').valid).toBe(true);
+    expect(validateEmailSyntax('bad..dot@hospital.com').valid).toBe(false);
+    expect(validateEmailSyntax('spam@mailinator.com').valid).toBe(false);
+
+    const docHtml = buildWelcomeEmailHtml({
+      to: 'dr.meera@sanjeevani.hms',
+      recipientName: 'Dr. Meera Iyer',
+      role: 'DOCTOR',
+      hospitalName: 'Sanjeevani Hospital',
+      hospitalSlug: 'sanjeevani-hospital',
+      temporaryPassword: 'Demo@1234',
+      loginUrl: 'https://app.example.com/login',
+      plan: 'ULTRA',
+      renewsAt: new Date('2027-01-17T00:00:00Z'),
+    });
+    expect(docHtml).toContain('Sanjeevani Hospital');
+    expect(docHtml).toContain('QueueFlow HMS');
+    expect(docHtml).toContain('Subscription Plan · ULTRA');
+
+    const recHtml = buildWelcomeEmailHtml({
+      to: 'desk@sanjeevani.hms',
+      recipientName: 'Ananya',
+      role: 'RECEPTIONIST',
+      hospitalName: 'Sanjeevani Hospital',
+      hospitalSlug: 'sanjeevani-hospital',
+      temporaryPassword: 'Demo@1234',
+      loginUrl: 'https://app.example.com/login',
+    });
+    expect(recHtml).toContain('Receptionist');
+    expect(recHtml).not.toContain('Subscription Plan');
   });
 });

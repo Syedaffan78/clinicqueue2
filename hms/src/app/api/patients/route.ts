@@ -86,3 +86,22 @@ export async function POST(req: NextRequest) {
     return apiError(err);
   }
 }
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const { clinicId } = await requireTenantSession('PATIENT_MASTER', 'canDelete');
+    const id = req.nextUrl.searchParams.get('id') || '';
+    if (!id) {
+      return NextResponse.json({ error: 'Patient id is required' }, { status: 400 });
+    }
+    const deleted = await db.patient.deleteMany({
+      where: { id, clinicId },
+    });
+    if (deleted.count === 0) {
+      return NextResponse.json({ error: 'Patient not found' }, { status: 404 });
+    }
+    return NextResponse.json({ deleted: true });
+  } catch (err) {
+    return apiError(err);
+  }
+}

@@ -11,6 +11,7 @@ import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { padToken } from '@/lib/domain';
+import { useQueueStream } from '@/lib/use-queue-stream';
 
 interface DoctorQueueResponse {
   dateKey: string;
@@ -37,10 +38,12 @@ export default function DoctorOpdConsolePage() {
   const qc = useQueryClient();
   const [shift, setShift] = useState<'Morning' | 'Evening'>('Morning');
 
+  useQueueStream({ queryKey: ['queue'] });
+
   const { data } = useQuery<DoctorQueueResponse>({
     queryKey: ['queue', shift],
     queryFn: async () => (await fetch(`/api/queue?shift=${shift}`, { cache: 'no-store' })).json(),
-    refetchInterval: 3000,
+    refetchInterval: 15_000,
   });
 
   const doctor = data?.doctors?.[0];
@@ -206,6 +209,7 @@ export default function DoctorOpdConsolePage() {
           {tokens.length === 0 ? (
             <EmptyState
               icon={Stethoscope}
+              illustration="doctor"
               title="No OPD tokens for this shift yet"
               description="Tokens booked at reception or online will appear here in real time."
             />

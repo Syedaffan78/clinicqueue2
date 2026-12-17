@@ -62,7 +62,8 @@ export default function RoleDashboardPage() {
                 <Link key={m.label} href={m.href} className="group block">
                   <Card
                     surface={idx === 0 ? 'sky' : 'white'}
-                    className="flex h-full flex-col justify-between transition-colors hover:border-[#0075de]/40"
+                    style={{ animationDelay: `${idx * 45}ms` }}
+                    className="animate-reveal-mask flex h-full flex-col justify-between transition-colors hover:border-[#0075de]/40"
                   >
                     <span className="text-[13px] font-medium text-[#615d59]">{m.label}</span>
                     <div className="mt-5 flex items-baseline justify-between">
@@ -90,8 +91,7 @@ export default function RoleDashboardPage() {
               <Link key={mod.key} href={mod.href} className="group block">
                 <Card surface="white" className="flex h-full flex-col justify-between transition-colors hover:border-black/20">
                   <div>
-                    <p className="text-[12px] font-medium text-[#757575]">{mod.erpDomain}</p>
-                    <h3 className="mt-1.5 text-[18px] font-semibold text-[#000000]">{mod.label}</h3>
+                    <h3 className="text-[18px] font-semibold text-[#000000]">{mod.label}</h3>
                     <p className="mt-1.5 text-[14px] leading-[1.45] text-[#615d59]">
                       {mod.description}
                     </p>

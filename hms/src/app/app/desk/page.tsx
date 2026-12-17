@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import {
   ArrowRight,
   CheckCircle2,
@@ -27,7 +28,8 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { PhoneInput, type LookedUpPatient } from '@/components/ui/phone-input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { DEFAULT_SHIFT_TIMINGS, padToken, type ShiftTimingsMap } from '@/lib/domain';
+import { DEFAULT_SHIFT_TIMINGS, isValidPhone10, padToken, type ShiftTimingsMap } from '@/lib/domain';
+import { useQueueStream } from '@/lib/use-queue-stream';
 
 interface QueueResponse {
   clinic: {
@@ -104,10 +106,12 @@ export default function ReceptionDeskPage() {
   const [formError, setFormError] = useState<string>('');
   const [shiftDraft, setShiftDraft] = useState<ShiftTimingsMap>(DEFAULT_SHIFT_TIMINGS);
 
+  useQueueStream({ queryKey: ['queue'] });
+
   const { data } = useQuery<QueueResponse>({
     queryKey: ['queue', shift],
     queryFn: async () => (await fetch(`/api/queue?shift=${shift}`, { cache: 'no-store' })).json(),
-    refetchInterval: 3000,
+    refetchInterval: 15_000,
   });
 
   useEffect(() => {
@@ -129,8 +133,19 @@ export default function ReceptionDeskPage() {
   const bookMutation = useMutation({
     mutationFn: async () => {
       setFormError('');
-      if (patientPhone.length !== 10) {
+      if (!isValidPhone10(patientPhone)) {
         throw new Error('Please enter a valid 10-digit mobile number.');
+      }
+      if (patientName.trim().length < 2) {
+        throw new Error('Patient name must be at least 2 characters.');
+      }
+      const parsedAge = age ? Number(age) : null;
+      if (parsedAge !== null && (!Number.isInteger(parsedAge) || parsedAge < 0 || parsedAge > 120)) {
+        throw new Error('Age must be a whole number between 0 and 120.');
+      }
+      const parsedDiscount = Number(discount) || 0;
+      if (parsedDiscount < 0) {
+        throw new Error('Discount cannot be negative.');
       }
       const res = await fetch('/api/queue', {
         method: 'POST',
@@ -176,9 +191,13 @@ export default function ReceptionDeskPage() {
       setNotes('');
       setDiscount('0');
       setShowMoreFields(false);
+      toast.success(`Token #${padToken(res.token.tokenNumber)} issued for ${res.token.patient.name}`);
       return qc.refetchQueries({ queryKey: ['queue'] });
     },
-    onError: (err: Error) => setFormError(err.message),
+    onError: (err: Error) => {
+      setFormError(err.message);
+      toast.error(err.message);
+    },
   });
 
   const actionMutation = useMutation({
@@ -567,6 +586,7 @@ export default function ReceptionDeskPage() {
             {visibleTokens.length === 0 ? (
               <EmptyState
                 icon={Users}
+                illustration="reception"
                 title={queueFilter === 'ACTIVE' ? 'Queue is clear' : 'No completed tokens yet'}
                 description="Enter phone and name above to issue a walk-in token in 1 click."
               />

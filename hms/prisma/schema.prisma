@@ -60,6 +60,13 @@ enum PaymentMethod {
   CARD
 }
 
+enum PaymentIntentStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+  EXPIRED
+}
+
 model Clinic {
   id            String       @id @default(cuid())
   slug          String       @unique
@@ -79,9 +86,10 @@ model Clinic {
   planStartedAt DateTime     @default(now())
   renewsAt      DateTime
   graceDays     Int          @default(3)
-  maxDoctors    Int          @default(1)
-  dailyTokenCap Int          @default(50)
-  createdAt     DateTime     @default(now())
+  maxDoctors     Int          @default(1)
+  dailyTokenCap  Int          @default(50)
+  opdBookingOpen Boolean      @default(true)
+  createdAt      DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
 
   modules         ClinicModule[]
@@ -223,6 +231,7 @@ model QueueToken {
   @@unique([clinicId, doctorId, dateKey, shift, tokenNumber])
   @@index([clinicId, dateKey, status])
   @@index([clinicId, doctorId, dateKey, shift])
+  @@index([clinicId, createdAt])
 }
 
 model Invoice {
@@ -248,6 +257,8 @@ model Invoice {
 
   @@unique([clinicId, invoiceNo])
   @@index([clinicId, status])
+  @@index([clinicId, paidAt])
+  @@index([clinicId, paymentRef])
 }
 
 model AuditLog {
@@ -264,4 +275,26 @@ model AuditLog {
   user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([clinicId, createdAt])
+}
+
+model PaymentIntent {
+  id             String              @id @default(cuid())
+  idempotencyKey String              @unique
+  clinicId       String
+  doctorId       String
+  patientName    String
+  patientPhone   String
+  shift          String              @default("Morning")
+  amount         Int
+  paymentMethod  PaymentMethod       @default(UPI)
+  status         PaymentIntentStatus @default(PENDING)
+  providerRef    String              @default("")
+  utr            String              @default("")
+  queueTokenId   String?             @unique
+  expiresAt      DateTime
+  confirmedAt    DateTime?
+  createdAt      DateTime            @default(now())
+
+  @@index([clinicId, status])
+  @@index([providerRef])
 }

@@ -1,21 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
-import { computeAvgMins, isClinicPaused, todayKey } from '@/lib/domain';
+import { computeAvgMins, isClinicPaused, isValidPaymentRef, isValidPhone10, todayKey } from '@/lib/domain';
+import { emitClinicEvent } from '@/lib/events';
 import { apiError } from '@/lib/http';
 import { allocateTokenTx } from '@/lib/queue';
+import { checkRateLimit } from '@/lib/rate-limit';
 import { generateInvoicePdfById } from '@/lib/invoice-service';
-import { dispatchWhatsAppBookingConfirmation } from '@/lib/whatsapp';
+import { buildBookingWhatsAppPayload, dispatchWhatsAppBookingConfirmation } from '@/lib/whatsapp';
 
 const publicBookSchema = z.object({
   slug: z.string().min(1),
   doctorId: z.string().min(1),
-  patientName: z.string().min(2).max(80),
-  patientPhone: z.string().regex(/^\d{10}$/, 'Enter a valid 10-digit mobile number'),
+  patientName: z.string().trim().min(2, 'Enter patient full name').max(80),
+  patientPhone: z.string().refine(isValidPhone10, 'Enter a valid 10-digit mobile number'),
   preferredLang: z.string().optional(),
   shift: z.enum(['Morning', 'Evening']).optional(),
   paymentMethod: z.enum(['UPI', 'CARD']).default('UPI'),
-  paymentRef: z.string().max(80).optional(),
+  paymentRef: z.string().trim().min(4, 'Payment reference / UTR is required').max(80),
 });
 
 export async function GET(req: NextRequest) {
@@ -42,6 +44,7 @@ export async function GET(req: NextRequest) {
         status: true,
         renewsAt: true,
         graceDays: true,
+        opdBookingOpen: true,
       },
     });
     if (!clinic || isClinicPaused(clinic)) {
@@ -95,6 +98,7 @@ export async function GET(req: NextRequest) {
         upiId: clinic.upiId,
         opdHours: clinic.opdHours,
         shiftTimings: clinic.shiftTimings,
+        opdBookingOpen: clinic.opdBookingOpen,
       },
       doctors,
       activeDoctor,
@@ -113,10 +117,31 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+    const rl = checkRateLimit(`pub-book:${ip}`, 15, 60_000);
+    if (!rl.ok) {
+      return NextResponse.json(
+        { error: 'Too many booking attempts. Please wait a moment and try again.' },
+        { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
+      );
+    }
+
     const parsed = publicBookSchema.safeParse(await req.json());
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
     }
+    if (!isValidPaymentRef(parsed.data.paymentMethod, parsed.data.paymentRef)) {
+      return NextResponse.json(
+        {
+          error:
+            parsed.data.paymentMethod === 'UPI'
+              ? 'Enter a valid 12-digit UPI UTR or transaction reference after completing payment.'
+              : 'Enter a valid card approval / last-4 reference (4-16 characters).',
+        },
+        { status: 400 }
+      );
+    }
+
     const clinic = await db.clinic.findUnique({
       where: { slug: parsed.data.slug },
       select: { id: true },
@@ -125,9 +150,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Clinic not found' }, { status: 404 });
     }
 
-    const paymentRef =
-      parsed.data.paymentRef?.trim() ||
-      `ONL-${Date.now().toString(36).toUpperCase()}`;
+    const paymentRef = parsed.data.paymentRef.trim();
 
     const result = await allocateTokenTx({
       clinicId: clinic.id,
@@ -143,13 +166,9 @@ export async function POST(req: NextRequest) {
       paymentRef,
     });
 
-    let invoicePdfBase64: string | null = null;
-    if ((process.env.WHATSAPP_WEBHOOK_URL || process.env.EVOLUTION_API_URL) && result.invoice?.id) {
-      const pdf = await generateInvoicePdfById(result.invoice.id, clinic.id).catch(() => null);
-      if (pdf) invoicePdfBase64 = pdf.buffer.toString('base64');
-    }
+    emitClinicEvent(clinic.id, 'queue_updated');
 
-    const whatsapp = await dispatchWhatsAppBookingConfirmation({
+    const waInput = {
       clinicName: result.clinic.name,
       clinicSlug: result.clinic.slug,
       countryCode: result.clinic.countryCode,
@@ -161,11 +180,27 @@ export async function POST(req: NextRequest) {
       dateKey: result.dateKey,
       invoiceId: result.invoice?.id,
       invoiceNo: result.invoice?.invoiceNo,
-      invoicePdfBase64,
       amountPaid: result.invoice?.total,
       paymentMethod: result.invoice?.paymentMethod ?? 'UPI',
       baseUrl: req.nextUrl.origin,
-    });
+    };
+
+    const whatsapp = buildBookingWhatsAppPayload(waInput);
+    const hasAutoBridge = Boolean(process.env.WHATSAPP_WEBHOOK_URL || process.env.EVOLUTION_API_URL);
+    if (hasAutoBridge) {
+      void (async () => {
+        try {
+          let invoicePdfBase64: string | null = null;
+          if (result.invoice?.id) {
+            const pdf = await generateInvoicePdfById(result.invoice.id, clinic.id).catch(() => null);
+            if (pdf) invoicePdfBase64 = pdf.buffer.toString('base64');
+          }
+          await dispatchWhatsAppBookingConfirmation({ ...waInput, invoicePdfBase64 });
+        } catch (err) {
+          console.error('[async-public-whatsapp]', err);
+        }
+      })();
+    }
 
     return NextResponse.json(
       {
@@ -181,7 +216,7 @@ export async function POST(req: NextRequest) {
         trackUrl: whatsapp.trackUrl,
         invoiceUrl: whatsapp.invoiceUrl,
         whatsappUrl: whatsapp.whatsappUrl,
-        autoSent: whatsapp.autoSent,
+        autoSent: hasAutoBridge,
       },
       { status: 201 }
     );

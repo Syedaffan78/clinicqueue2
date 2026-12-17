@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
   Activity,
+  BarChart3,
   CreditCard,
   LayoutGrid,
   Search,
@@ -27,6 +28,7 @@ const ITEMS: Array<PaletteItem & { icon: typeof Activity }> = [
   { label: 'Doctor OPD Queue', href: '/app/doctor', moduleKey: 'OPD_QUEUE', icon: Stethoscope },
   { label: 'Patient Master Registry', href: '/app/patients', moduleKey: 'PATIENT_MASTER', icon: Users },
   { label: 'OPD Billing & Invoices', href: '/app/billing', moduleKey: 'OPD_BILLING', icon: CreditCard },
+  { label: 'Queue & Revenue Analytics', href: '/app/analytics', moduleKey: 'OPD_QUEUE', icon: BarChart3 },
   { label: 'Hospital Branding & Shifts', href: '/app/settings', moduleKey: 'SETTINGS', icon: Settings },
 ];
 

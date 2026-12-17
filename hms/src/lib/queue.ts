@@ -1,6 +1,6 @@
-import type { InvoiceStatus, PaymentMethod, TokenSource } from '@prisma/client';
+import { Prisma, type InvoiceStatus, type PaymentMethod, type TokenSource } from '@prisma/client';
 import { db } from '@/lib/db';
-import { isClinicPaused, isValidPhone10, normalizePhone10, todayKey } from '@/lib/domain';
+import { formatInvoiceNo, isClinicPaused, isValidPhone10, normalizePhone10, todayKey } from '@/lib/domain';
 
 export class QueueError extends Error {
   constructor(
@@ -50,8 +50,14 @@ export async function allocateTokenTx(params: {
     discount = 0,
   } = params;
 
-  return db.$transaction(async (tx) => {
-    const clinic = await tx.clinic.findUnique({
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await db.$transaction(async (tx) => {
+        // Serialize token/MRN/invoice numbering per clinic so concurrent desks & QR bookings never collide
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`queue:${clinicId}`}))`;
+
+        const clinic = await tx.clinic.findUnique({
       where: { id: clinicId },
       select: {
         id: true,
@@ -68,12 +74,27 @@ export async function allocateTokenTx(params: {
         renewsAt: true,
         graceDays: true,
         dailyTokenCap: true,
+        opdBookingOpen: true,
         upiId: true,
       },
     });
     if (!clinic) throw new QueueError('Clinic not found', 404);
     if (isClinicPaused(clinic)) {
       throw new QueueError('Clinic subscription is paused', 402);
+    }
+    if ((source === 'QR' || source === 'WHATSAPP') && !clinic.opdBookingOpen) {
+      throw new QueueError('OPD booking has not started yet. Please check back when the clinic opens OPD.', 403);
+    }
+
+    const cleanRef = paymentRef.trim();
+    if (cleanRef && (paymentMethod === 'UPI' || paymentMethod === 'CARD')) {
+      const existingRef = await tx.invoice.findFirst({
+        where: { clinicId, paymentRef: cleanRef },
+        select: { id: true },
+      });
+      if (existingRef) {
+        throw new QueueError('This payment reference / UTR has already been used for another booking.', 409);
+      }
     }
 
     const doctor = await tx.doctor.findFirst({
@@ -173,9 +194,11 @@ export async function allocateTokenTx(params: {
       const fee = Math.max(0, doctor.consultationFee || 500);
       const safeDiscount = Math.min(fee, Math.max(0, discount));
       const total = fee - safeDiscount;
-      const invCount = await tx.invoice.count({ where: { clinicId } });
-      const compactDate = dateKey.replace(/-/g, '');
-      const invoiceNo = `INV-${compactDate}-${String(invCount + 1).padStart(4, '0')}`;
+      const baseNo = formatInvoiceNo(clinic.name, dateKey, patient.mrn, 1);
+      const sameDayCount = await tx.invoice.count({
+        where: { clinicId, invoiceNo: { startsWith: baseNo } },
+      });
+      const invoiceNo = formatInvoiceNo(clinic.name, dateKey, patient.mrn, sameDayCount + 1);
 
       invoice = await tx.invoice.create({
         data: {
@@ -203,5 +226,15 @@ export async function allocateTokenTx(params: {
     }
 
     return { token, invoice, clinic, dateKey };
-  });
+      });
+    } catch (err) {
+      const isUniqueCollision =
+        err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+      if (isUniqueCollision && attempt < maxAttempts) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new QueueError('Unable to allocate token due to concurrent traffic. Please retry.', 409);
 }

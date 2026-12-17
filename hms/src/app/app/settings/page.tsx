@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { MODULE_CATALOG } from '@/lib/domain';
+import { isValidUpiId, MODULE_CATALOG, sanitizeDigits } from '@/lib/domain';
 
 interface SettingsResponse {
   clinic: { name: string; slug: string; plan: string; upiId: string; phone: string; opdHours: string; maxDoctors: number };
@@ -256,12 +256,31 @@ export default function SettingsPage() {
                   <Input id="clinic-name" value={clinicForm.name} onChange={(e) => setClinicForm({ ...clinicForm, name: e.target.value })} required />
                 </div>
                 <div>
-                  <label htmlFor="clinic-phone" className="mb-1 block text-[12px] font-medium text-[#615d59]">Contact Phone</label>
-                  <Input id="clinic-phone" value={clinicForm.phone} onChange={(e) => setClinicForm({ ...clinicForm, phone: e.target.value })} placeholder="+91 98450 77880" />
+                  <label htmlFor="clinic-phone" className="mb-1 block text-[12px] font-medium text-[#615d59]">Contact Phone (10 digits)</label>
+                  <Input
+                    id="clinic-phone"
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={clinicForm.phone}
+                    onChange={(e) => setClinicForm({ ...clinicForm, phone: sanitizeDigits(e.target.value, 10) })}
+                    placeholder="9845077880"
+                    className="tabular-nums"
+                  />
                 </div>
                 <div>
-                  <label htmlFor="clinic-upi" className="mb-1 block text-[12px] font-medium text-[#615d59]">UPI ID (for Invoice QR)</label>
-                  <Input id="clinic-upi" value={clinicForm.upiId} onChange={(e) => setClinicForm({ ...clinicForm, upiId: e.target.value })} placeholder="hospital@upi" />
+                  <label htmlFor="clinic-upi" className="mb-1 block text-[12px] font-medium text-[#615d59]">UPI ID (for Invoice &amp; Booking QR)</label>
+                  <Input
+                    id="clinic-upi"
+                    value={clinicForm.upiId}
+                    onChange={(e) => setClinicForm({ ...clinicForm, upiId: e.target.value.replace(/\s+/g, '') })}
+                    placeholder="hospital@upi"
+                  />
+                  {clinicForm.upiId && !isValidUpiId(clinicForm.upiId) && (
+                    <p className="mt-1 text-[11px] font-medium text-[var(--color-vermillion)]">
+                      Enter a valid UPI ID (e.g. hospital@okaxis)
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label htmlFor="clinic-hours" className="mb-1 block text-[12px] font-medium text-[#615d59]">OPD Hours</label>

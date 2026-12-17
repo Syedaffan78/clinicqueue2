@@ -12,6 +12,8 @@ import {
 } from '@/lib/domain';
 import { requireSuperAdmin } from '@/lib/guard';
 import { apiError } from '@/lib/http';
+import { sendWelcomeEmail } from '@/lib/email';
+import { verifyEmailDeliverable } from '@/lib/email-server';
 
 const permissionItemSchema = z.object({
   moduleKey: z.nativeEnum(ModuleKey),
@@ -91,6 +93,18 @@ const patchClinicSchema = z.object({
       isActive: z.boolean(),
     })
     .optional(),
+  resetPassword: z
+    .object({
+      userId: z.string().min(1),
+      newPassword: z.string().min(6, 'Password must be at least 6 characters').max(100),
+    })
+    .optional(),
+  updateUserEmail: z
+    .object({
+      userId: z.string().min(1),
+      newEmail: z.string().email('Enter a valid email address'),
+    })
+    .optional(),
 });
 
 export async function GET() {
@@ -139,6 +153,18 @@ export async function POST(req: NextRequest) {
     }
 
     const d = parsed.data;
+    const emailsToCheck = [
+      d.doctorEmail,
+      ...(d.adminEmail ? [d.adminEmail] : []),
+      ...d.receptionists.map((r) => r.email),
+    ];
+    for (const em of emailsToCheck) {
+      const check = await verifyEmailDeliverable(em);
+      if (!check.valid) {
+        return NextResponse.json({ error: check.reason || `Invalid email: ${em}` }, { status: 400 });
+      }
+    }
+
     const ent = PLAN_ENTITLEMENTS[d.plan];
     const shiftTimings = d.shiftTimings ?? DEFAULT_SHIFT_TIMINGS;
     const opdHours = formatOpdHoursFromShifts(shiftTimings);
@@ -259,6 +285,30 @@ export async function POST(req: NextRequest) {
       return created;
     });
 
+    const loginUrl = `${req.nextUrl.origin}/login`;
+    void sendWelcomeEmail({
+      to: d.doctorEmail.toLowerCase().trim(),
+      recipientName: d.doctorName,
+      role: 'DOCTOR',
+      hospitalName: clinic.name,
+      hospitalSlug: clinic.slug,
+      temporaryPassword: d.doctorPassword,
+      loginUrl,
+      plan: clinic.plan,
+      renewsAt: clinic.renewsAt,
+    });
+    for (const rec of d.receptionists) {
+      void sendWelcomeEmail({
+        to: rec.email.toLowerCase().trim(),
+        recipientName: rec.name,
+        role: 'RECEPTIONIST',
+        hospitalName: clinic.name,
+        hospitalSlug: clinic.slug,
+        temporaryPassword: rec.password,
+        loginUrl,
+      });
+    }
+
     return NextResponse.json({ clinic }, { status: 201 });
   } catch (err) {
     return apiError(err);
@@ -292,10 +342,14 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (d.addReceptionist) {
+      const emailCheck = await verifyEmailDeliverable(d.addReceptionist.email);
+      if (!emailCheck.valid) {
+        return NextResponse.json({ error: emailCheck.reason || 'Invalid receptionist email' }, { status: 400 });
+      }
       const pwHash = await bcrypt.hash(d.addReceptionist.password, 10);
       const recUser = await db.user.create({
         data: {
-          email: d.addReceptionist.email.toLowerCase().trim(),
+          email: emailCheck.email,
           name: d.addReceptionist.name,
           passwordHash: pwHash,
           role: 'RECEPTIONIST',
@@ -314,6 +368,15 @@ export async function PATCH(req: NextRequest) {
           })),
         });
       }
+      void sendWelcomeEmail({
+        to: emailCheck.email,
+        recipientName: d.addReceptionist.name,
+        role: 'RECEPTIONIST',
+        hospitalName: clinic.name,
+        hospitalSlug: clinic.slug,
+        temporaryPassword: d.addReceptionist.password,
+        loginUrl: `${req.nextUrl.origin}/login`,
+      });
     }
 
     if (d.updateUserPermissions) {
@@ -349,6 +412,49 @@ export async function PATCH(req: NextRequest) {
         where: { id: d.toggleUser.userId, clinicId: d.clinicId },
         data: { isActive: d.toggleUser.isActive },
       });
+    }
+
+    if (d.resetPassword) {
+      const passwordHash = await bcrypt.hash(d.resetPassword.newPassword, 10);
+      const updatedUser = await db.user.updateMany({
+        where: { id: d.resetPassword.userId, clinicId: d.clinicId },
+        data: { passwordHash },
+      });
+      if (updatedUser.count === 0) {
+        return NextResponse.json({ error: 'Staff user not found in this clinic' }, { status: 404 });
+      }
+    }
+
+    if (d.updateUserEmail) {
+      const emailCheck = await verifyEmailDeliverable(d.updateUserEmail.newEmail);
+      if (!emailCheck.valid) {
+        return NextResponse.json({ error: emailCheck.reason || 'Invalid email address' }, { status: 400 });
+      }
+      const conflict = await db.user.findUnique({ where: { email: emailCheck.email } });
+      if (conflict && conflict.id !== d.updateUserEmail.userId) {
+        return NextResponse.json({ error: 'This email is already assigned to another account.' }, { status: 409 });
+      }
+      const targetUser = await db.user.findFirst({
+        where: { id: d.updateUserEmail.userId, clinicId: d.clinicId },
+      });
+      if (!targetUser) {
+        return NextResponse.json({ error: 'Staff user not found in this clinic' }, { status: 404 });
+      }
+      await db.user.update({
+        where: { id: targetUser.id },
+        data: { email: emailCheck.email },
+      });
+      if (targetUser.role === 'DOCTOR' || targetUser.role === 'RECEPTIONIST' || targetUser.role === 'CLINIC_ADMIN') {
+        void sendWelcomeEmail({
+          to: emailCheck.email,
+          recipientName: targetUser.name,
+          role: targetUser.role,
+          hospitalName: clinic.name,
+          hospitalSlug: clinic.slug,
+          loginUrl: `${req.nextUrl.origin}/login`,
+          isEmailUpdate: true,
+        });
+      }
     }
 
     const updateData: Record<string, unknown> = {};

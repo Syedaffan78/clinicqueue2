@@ -1,8 +1,22 @@
+import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { padToken } from '@/lib/domain';
+import { emitClinicEvent } from '@/lib/events';
 import { allocateTokenTx } from '@/lib/queue';
 import { fmtWait, parseInboundWhatsApp } from '@/lib/whatsapp';
+
+function verifyMetaSignature(rawBody: string, signatureHeader: string | null): boolean {
+  const secret = process.env.WHATSAPP_APP_SECRET;
+  if (!secret) return true; // Optional if not configured
+  if (!signatureHeader || !signatureHeader.startsWith('sha256=')) return false;
+  const expected = `sha256=${crypto.createHmac('sha256', secret).update(rawBody).digest('hex')}`;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signatureHeader));
+  } catch {
+    return false;
+  }
+}
 
 export async function GET(req: NextRequest) {
   const mode = req.nextUrl.searchParams.get('hub.mode');
@@ -17,7 +31,11 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+    const rawBody = await req.text();
+    if (!verifyMetaSignature(rawBody, req.headers.get('x-hub-signature-256'))) {
+      return NextResponse.json({ error: 'Invalid webhook signature' }, { status: 401 });
+    }
+    const body = JSON.parse(rawBody);
     const inbound = parseInboundWhatsApp(body);
     if (!inbound || !inbound.waId || !inbound.clinicSlug) {
       return NextResponse.json({ ok: true, ignored: true });
@@ -42,6 +60,7 @@ export async function POST(req: NextRequest) {
       patientPhone: inbound.waId,
       source: 'WHATSAPP',
     });
+    emitClinicEvent(clinic.id, 'queue_updated');
 
     const trackUrl = `${process.env.NEXT_PUBLIC_APP_URL ?? ''}/track/${clinic.slug}?dt=${dateKey}&t=${token.tokenNumber}`;
     const replyText = [

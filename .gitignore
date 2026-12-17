@@ -2,12 +2,15 @@
 node_modules/
 *.log
 .env
-.env*.local
+.env.*
+!.env.example
 .next/
 out/
 dist/
 build/
+coverage/
 .vercel
 *.tsbuildinfo
 next-env.d.ts
 .whatsapp-auth/
+.DS_Store

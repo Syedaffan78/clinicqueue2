@@ -234,13 +234,60 @@ export function padToken(n: number): string {
   return String(n).padStart(3, '0');
 }
 
+export function formatInvoiceNo(
+  clinicName: string,
+  dateKey: string,
+  patientMrn: string,
+  seq = 1
+): string {
+  const prefix =
+    String(clinicName || 'HMS')
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .slice(0, 4)
+      .toUpperCase() || 'HMS';
+  const compactDate = String(dateKey || '').replace(/-/g, '') || new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const patientNo = String(patientMrn || '00000').replace(/^MRN-?/i, '').replace(/[^a-zA-Z0-9]/g, '') || '00000';
+  return seq > 1
+    ? `${prefix}-${compactDate}-${patientNo}-${seq}`
+    : `${prefix}-${compactDate}-${patientNo}`;
+}
+
 export function normalizePhone10(raw: string): string {
   const digits = String(raw || '').replace(/\D/g, '');
   return digits.length >= 10 ? digits.slice(-10) : digits;
 }
 
 export function isValidPhone10(raw: string): boolean {
-  return /^[0-9]{10}$/.test(normalizePhone10(raw));
+  const digits = normalizePhone10(raw);
+  return /^[0-9]{10}$/.test(digits) && !/^(\d)\1{9}$/.test(digits);
+}
+
+export function isValidEmail(raw: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(raw || '').trim());
+}
+
+export function isValidUpiId(raw: string): boolean {
+  const v = String(raw || '').trim();
+  return v === '' || /^[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}$/.test(v);
+}
+
+export function isValidSlug(raw: string): boolean {
+  return /^[a-z0-9-]{2,40}$/.test(String(raw || '').trim());
+}
+
+export function sanitizeDigits(raw: string, maxLen = 10): string {
+  return String(raw || '').replace(/\D/g, '').slice(0, maxLen);
+}
+
+export function isValidPaymentRef(method: 'UPI' | 'CARD' | 'CASH', raw: string): boolean {
+  const v = String(raw || '').trim();
+  if (method === 'CASH') return true;
+  if (method === 'UPI') {
+    // 12-digit UTR, alphanumeric txn ref (8-35 chars), or payer UPI ID (name@bank)
+    return /^\d{12}$/.test(v) || /^[A-Za-z0-9._-]{8,35}$/.test(v) || /^[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}$/.test(v);
+  }
+  // CARD: 4-16 alphanumeric approval / last-4 reference
+  return /^[A-Za-z0-9]{4,16}$/.test(v);
 }
 
 export function todayKey(timeZone = 'Asia/Kolkata'): string {

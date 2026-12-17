@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { ModuleKey, UserRole } from '@prisma/client';
 import { db } from '@/lib/db';
 import { formatOpdHoursFromShifts } from '@/lib/domain';
+import { sendWelcomeEmail } from '@/lib/email';
+import { verifyEmailDeliverable } from '@/lib/email-server';
 import { requireTenantSession } from '@/lib/guard';
 import { apiError } from '@/lib/http';
 
@@ -146,17 +148,39 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (d.kind === 'ADD_STAFF') {
+      const emailCheck = await verifyEmailDeliverable(d.email);
+      if (!emailCheck.valid) {
+        return NextResponse.json({ error: emailCheck.reason || 'Invalid email address' }, { status: 400 });
+      }
       const pwHash = await bcrypt.hash(d.password, 10);
-      const staff = await db.user.create({
-        data: {
-          clinicId,
-          name: d.name,
-          email: d.email.toLowerCase().trim(),
-          passwordHash: pwHash,
-          role: d.role,
-        },
-        select: { id: true, name: true, email: true, role: true },
+      const [staff, clinic] = await Promise.all([
+        db.user.create({
+          data: {
+            clinicId,
+            name: d.name,
+            email: emailCheck.email,
+            passwordHash: pwHash,
+            role: d.role,
+          },
+          select: { id: true, name: true, email: true, role: true },
+        }),
+        db.clinic.findUniqueOrThrow({
+          where: { id: clinicId },
+          select: { name: true, slug: true, plan: true, renewsAt: true },
+        }),
+      ]);
+
+      void sendWelcomeEmail({
+        to: emailCheck.email,
+        recipientName: d.name,
+        role: d.role === 'DOCTOR' ? 'DOCTOR' : 'RECEPTIONIST',
+        hospitalName: clinic.name,
+        hospitalSlug: clinic.slug,
+        temporaryPassword: d.password,
+        loginUrl: `${req.nextUrl.origin}/login`,
+        ...(d.role === 'DOCTOR' ? { plan: clinic.plan, renewsAt: clinic.renewsAt } : {}),
       });
+
       return NextResponse.json({ staff }, { status: 201 });
     }
 

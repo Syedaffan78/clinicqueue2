@@ -38,6 +38,7 @@ export async function GET() {
           timezone: true,
           maxDoctors: true,
           dailyTokenCap: true,
+          opdBookingOpen: true,
         },
       }),
       getEffectivePermissions(user.clinicId, user.role, user.id),

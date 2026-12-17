@@ -3,11 +3,12 @@ import { z } from 'zod';
 import { InvoiceStatus, PaymentMethod } from '@prisma/client';
 import { db } from '@/lib/db';
 import { computeAvgMins, todayKey } from '@/lib/domain';
+import { emitClinicEvent } from '@/lib/events';
 import { requireTenantSession } from '@/lib/guard';
 import { apiError } from '@/lib/http';
 import { allocateTokenTx } from '@/lib/queue';
 import { generateInvoicePdfById } from '@/lib/invoice-service';
-import { dispatchWhatsAppBookingConfirmation } from '@/lib/whatsapp';
+import { buildBookingWhatsAppPayload, dispatchWhatsAppBookingConfirmation } from '@/lib/whatsapp';
 
 const createTokenSchema = z.object({
   doctorId: z.string().min(1),
@@ -26,11 +27,12 @@ const createTokenSchema = z.object({
 });
 
 const patchQueueSchema = z.object({
-  action: z.enum(['CALL_NEXT', 'MARK_DONE', 'SKIP', 'CANCEL', 'RECALL', 'DOCTOR_STATE']),
+  action: z.enum(['CALL_NEXT', 'MARK_DONE', 'SKIP', 'CANCEL', 'RECALL', 'DOCTOR_STATE', 'TOGGLE_OPD_BOOKING']),
   tokenId: z.string().optional(),
   doctorId: z.string().optional(),
   shift: z.enum(['Morning', 'Evening']).optional(),
   doctorState: z.enum(['in', 'break', 'paused', 'away', 'out']).optional(),
+  opdBookingOpen: z.boolean().optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -129,13 +131,9 @@ export async function POST(req: NextRequest) {
       discount: d.discount ?? 0,
     });
 
-    let invoicePdfBase64: string | null = null;
-    if ((process.env.WHATSAPP_WEBHOOK_URL || process.env.EVOLUTION_API_URL) && result.invoice?.id) {
-      const pdf = await generateInvoicePdfById(result.invoice.id, clinicId).catch(() => null);
-      if (pdf) invoicePdfBase64 = pdf.buffer.toString('base64');
-    }
+    emitClinicEvent(clinicId, 'queue_updated');
 
-    const whatsapp = await dispatchWhatsAppBookingConfirmation({
+    const waInput = {
       clinicName: result.clinic.name,
       clinicSlug: result.clinic.slug,
       countryCode: result.clinic.countryCode,
@@ -147,13 +145,33 @@ export async function POST(req: NextRequest) {
       dateKey: result.dateKey,
       invoiceId: result.invoice?.id,
       invoiceNo: result.invoice?.invoiceNo,
-      invoicePdfBase64,
       amountPaid: result.invoice?.total,
       paymentMethod: result.invoice?.paymentMethod ?? result.invoice?.status,
       baseUrl: req.nextUrl.origin,
-    });
+    };
 
-    return NextResponse.json({ ...result, whatsapp }, { status: 201 });
+    const payload = buildBookingWhatsAppPayload(waInput);
+    const hasAutoBridge = Boolean(process.env.WHATSAPP_WEBHOOK_URL || process.env.EVOLUTION_API_URL);
+
+    if (hasAutoBridge) {
+      void (async () => {
+        try {
+          let invoicePdfBase64: string | null = null;
+          if (result.invoice?.id) {
+            const pdf = await generateInvoicePdfById(result.invoice.id, clinicId).catch(() => null);
+            if (pdf) invoicePdfBase64 = pdf.buffer.toString('base64');
+          }
+          await dispatchWhatsAppBookingConfirmation({ ...waInput, invoicePdfBase64 });
+        } catch (err) {
+          console.error('[async-whatsapp-dispatch]', err);
+        }
+      })();
+    }
+
+    return NextResponse.json(
+      { ...result, whatsapp: { ...payload, autoSent: hasAutoBridge } },
+      { status: 201 }
+    );
   } catch (err) {
     return apiError(err);
   }
@@ -174,17 +192,29 @@ export async function PATCH(req: NextRequest) {
     });
     const dateKey = todayKey(clinic.timezone);
 
+    if (d.action === 'TOGGLE_OPD_BOOKING' && typeof d.opdBookingOpen === 'boolean') {
+      const updated = await db.clinic.update({
+        where: { id: clinicId },
+        data: { opdBookingOpen: d.opdBookingOpen },
+        select: { id: true, opdBookingOpen: true },
+      });
+      emitClinicEvent(clinicId, 'opd_status_changed');
+      return NextResponse.json({ clinic: updated });
+    }
+
     if (d.action === 'DOCTOR_STATE' && d.doctorId && d.doctorState) {
       const updated = await db.doctor.updateMany({
         where: { id: d.doctorId, clinicId },
         data: { doctorState: d.doctorState },
       });
+      emitClinicEvent(clinicId, 'opd_status_changed');
       return NextResponse.json({ updated });
     }
 
     if (d.action === 'CALL_NEXT' && d.doctorId) {
       const shift = d.shift ?? 'Morning';
       const result = await db.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`call:${clinicId}:${d.doctorId}:${dateKey}:${shift}`}))`;
         await tx.queueToken.updateMany({
           where: { clinicId, doctorId: d.doctorId, dateKey, shift, status: 'SERVING' },
           data: { status: 'DONE', doneAt: new Date() },
@@ -200,6 +230,7 @@ export async function PATCH(req: NextRequest) {
           include: { patient: true, doctor: true },
         });
       });
+      emitClinicEvent(clinicId, 'queue_updated');
       return NextResponse.json({ serving: result });
     }
 
@@ -208,6 +239,7 @@ export async function PATCH(req: NextRequest) {
         where: { id: d.tokenId, clinicId },
         data: { status: 'DONE', doneAt: new Date() },
       });
+      emitClinicEvent(clinicId, 'queue_updated');
       return NextResponse.json({ updated });
     }
 
@@ -216,6 +248,7 @@ export async function PATCH(req: NextRequest) {
         where: { id: d.tokenId, clinicId },
         data: { status: 'SKIPPED' },
       });
+      emitClinicEvent(clinicId, 'queue_updated');
       return NextResponse.json({ updated });
     }
 
@@ -224,6 +257,7 @@ export async function PATCH(req: NextRequest) {
         where: { id: d.tokenId, clinicId },
         data: { status: 'WAITING' },
       });
+      emitClinicEvent(clinicId, 'queue_updated');
       return NextResponse.json({ updated });
     }
 
@@ -232,6 +266,7 @@ export async function PATCH(req: NextRequest) {
         where: { id: d.tokenId, clinicId },
         data: { status: 'CANCELLED' },
       });
+      emitClinicEvent(clinicId, 'queue_updated');
       return NextResponse.json({ updated });
     }
 

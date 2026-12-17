@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { PaymentMethod } from '@prisma/client';
 import { db } from '@/lib/db';
+import { formatInvoiceNo, todayKey } from '@/lib/domain';
 import { requireTenantSession } from '@/lib/guard';
 import { apiError } from '@/lib/http';
 
@@ -75,24 +76,38 @@ export async function POST(req: NextRequest) {
     const d = parsed.data;
     const subtotal = d.items.reduce((acc, i) => acc + i.qty * i.rate, 0);
     const total = Math.max(0, subtotal - d.discount);
-    const count = await db.invoice.count({ where: { clinicId } });
-    const compactDate = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const invoiceNo = `INV-${compactDate}-${String(count + 1).padStart(4, '0')}`;
     const isPaid = Boolean(d.markPaid && d.paymentMethod);
 
-    const invoice = await db.invoice.create({
-      data: {
-        clinicId,
-        patientId: d.patientId,
-        invoiceNo,
-        items: d.items,
-        subtotal,
-        discount: d.discount,
-        total,
-        status: isPaid ? 'PAID' : 'UNPAID',
-        paymentMethod: isPaid ? d.paymentMethod : null,
-        paidAt: isPaid ? new Date() : null,
-      },
+    const invoice = await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`inv:${clinicId}`}))`;
+      const [clinic, patient] = await Promise.all([
+        tx.clinic.findUniqueOrThrow({ where: { id: clinicId }, select: { name: true, timezone: true } }),
+        tx.patient.findFirst({ where: { id: d.patientId, clinicId }, select: { id: true, mrn: true } }),
+      ]);
+      if (!patient) {
+        throw new Error('Patient not found in clinic');
+      }
+      const dateKey = todayKey(clinic.timezone);
+      const baseNo = formatInvoiceNo(clinic.name, dateKey, patient.mrn, 1);
+      const sameDayCount = await tx.invoice.count({
+        where: { clinicId, invoiceNo: { startsWith: baseNo } },
+      });
+      const invoiceNo = formatInvoiceNo(clinic.name, dateKey, patient.mrn, sameDayCount + 1);
+
+      return tx.invoice.create({
+        data: {
+          clinicId,
+          patientId: d.patientId,
+          invoiceNo,
+          items: d.items,
+          subtotal,
+          discount: d.discount,
+          total,
+          status: isPaid ? 'PAID' : 'UNPAID',
+          paymentMethod: isPaid ? d.paymentMethod : null,
+          paidAt: isPaid ? new Date() : null,
+        },
+      });
     });
 
     return NextResponse.json({ invoice }, { status: 201 });

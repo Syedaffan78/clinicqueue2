@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Phone, UserCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Phone, UserCheck } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { isValidPhone10 } from '@/lib/domain';
 import { cn } from '@/lib/utils';
 
 export interface LookedUpPatient {
@@ -39,7 +40,9 @@ export function PhoneInput({
   const [matched, setMatched] = useState<LookedUpPatient | null>(null);
 
   const digits = value.replace(/\D/g, '').slice(0, 10);
-  const isComplete = digits.length === 10;
+  const isTenDigits = digits.length === 10;
+  const isComplete = isTenDigits && isValidPhone10(digits);
+  const isInvalidTen = isTenDigits && !isComplete;
 
   useEffect(() => {
     if (!enableLookup || !isComplete) {
@@ -86,7 +89,8 @@ export function PhoneInput({
           aria-label="10-digit mobile number"
           className={cn(
             'pl-10 pr-16 tabular-nums tracking-wider',
-            digits.length > 0 && !isComplete && 'border-[#e89d01] focus:border-[#e89d01]',
+            digits.length > 0 && !isTenDigits && 'border-[#e89d01] focus:border-[#e89d01]',
+            isInvalidTen && 'border-[var(--color-vermillion)] focus:border-[var(--color-vermillion)]',
             isComplete && 'border-emerald-600/60 focus:border-emerald-600'
           )}
           required
@@ -94,16 +98,24 @@ export function PhoneInput({
         <span
           className={cn(
             'absolute right-3.5 top-3 text-[12px] font-medium tabular-nums',
-            isComplete ? 'text-emerald-700' : 'text-[#757575]'
+            isComplete ? 'text-emerald-700' : isInvalidTen ? 'text-[var(--color-vermillion)]' : 'text-[var(--color-stone)]'
           )}
         >
-          {digits.length}/10 {isComplete && <CheckCircle2 className="inline h-3.5 w-3.5" />}
+          {digits.length}/10{' '}
+          {isComplete && <CheckCircle2 className="inline h-3.5 w-3.5" />}
+          {isInvalidTen && <AlertCircle className="inline h-3.5 w-3.5" />}
         </span>
       </div>
 
-      {digits.length > 0 && !isComplete && (
-        <p className="text-[12px] text-[#615d59]">
+      {digits.length > 0 && !isTenDigits && (
+        <p className="text-[12px] text-[var(--color-graphite)]">
           Enter all 10 digits ({10 - digits.length} remaining)
+        </p>
+      )}
+
+      {isInvalidTen && (
+        <p className="text-[12px] font-medium text-[var(--color-vermillion)]">
+          Repeated-digit numbers like {digits} are not valid mobile numbers.
         </p>
       )}
 

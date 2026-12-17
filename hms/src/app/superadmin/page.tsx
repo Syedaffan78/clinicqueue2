@@ -2,7 +2,9 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Plus, Power, RefreshCw, ShieldCheck, Trash2, Upload, UserPlus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Building2, KeyRound, Mail, Plus, Power, RefreshCw, ShieldCheck, Trash2, Upload, UserPlus } from 'lucide-react';
+import { toast } from 'sonner';
+import { validateEmailSyntax } from '@/lib/email-validator';
 import { AppShell } from '@/components/layout/AppShell';
 import { AnimatedIcon } from '@/components/ui/animated-icon';
 import { Badge } from '@/components/ui/badge';
@@ -16,10 +18,31 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   DEFAULT_SHIFT_TIMINGS,
+  isValidEmail,
+  isValidPhone10,
+  isValidSlug,
+  isValidUpiId,
   MODULE_CATALOG,
+  PLAN_ENTITLEMENTS,
   RECEPTIONIST_PRESETS,
   type ModulePermissionInput,
 } from '@/lib/domain';
+
+const SPECIALTY_OPTIONS = [
+  'General Physician',
+  'General Medicine',
+  'Pediatrics',
+  'Dermatology',
+  'Orthopedics',
+  'Gynecology',
+  'ENT',
+  'Cardiology',
+  'Dental',
+] as const;
+
+const FEE_PRESETS = [300, 400, 500, 600, 800, 1000] as const;
+const DURATION_OPTIONS = [5, 10, 15, 20, 30] as const;
+const ACCENT_SWATCHES = ['#0075de', '#0f766e', '#2563eb', '#7c3aed', '#db2777', '#ea580c'] as const;
 
 interface StaffRow {
   id: string;
@@ -85,8 +108,18 @@ function readLogoFile(file: File, onDone: (dataUrl: string) => void) {
 export default function SuperAdminPage() {
   const qc = useQueryClient();
   const [newOpen, setNewOpen] = useState(false);
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
+  const [customFeeMode, setCustomFeeMode] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
+  const [resetTarget, setResetTarget] = useState<{ id: string; name: string; email: string } | null>(null);
+  const [resetPass, setResetPass] = useState('');
+  const [resetConfirm, setResetConfirm] = useState('');
+  const [resetError, setResetError] = useState('');
+  const [resetSuccess, setResetSuccess] = useState('');
+  const [emailTarget, setEmailTarget] = useState<{ id: string; name: string; email: string } | null>(null);
+  const [newEmail, setNewEmail] = useState('');
+  const [emailError, setEmailError] = useState('');
 
   const [form, setForm] = useState({
     name: '',
@@ -292,351 +325,637 @@ export default function SuperAdminPage() {
         </Card>
       </div>
 
-      <Dialog open={newOpen} onOpenChange={setNewOpen}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Add Hospital, Branding, Doctor & Receptionists</DialogTitle>
-            <DialogDescription>
-              Configure hospital profile, branding logo, 1 doctor, and 1 or more receptionists with aligned permissions. Staff can log in immediately after creation.
-            </DialogDescription>
-          </DialogHeader>
+      <Dialog
+        open={newOpen}
+        onOpenChange={(open) => {
+          setNewOpen(open);
+          if (!open) {
+            setWizardStep(1);
+            setFormError('');
+          }
+        }}
+      >
+        <DialogContent className="max-w-2xl p-0 overflow-hidden">
+          <div className="border-b border-black/[0.06] bg-[var(--color-pure-white)] px-6 pt-6 pb-4">
+            <DialogHeader>
+              <DialogTitle className="text-[20px] font-semibold tracking-[-0.02em]">
+                Add New Hospital
+              </DialogTitle>
+              <DialogDescription className="text-[13px]">
+                Set up hospital branding, primary doctor, and front-desk logins in 3 quick steps.
+              </DialogDescription>
+            </DialogHeader>
+
+            {/* Zeigarnik Effect: 3-Step Progress Indicator */}
+            <div className="mt-4 space-y-2">
+              <div className="grid grid-cols-3 gap-2 text-[12px] font-medium">
+                {[
+                  { step: 1 as const, label: '1. Hospital & Plan' },
+                  { step: 2 as const, label: '2. Primary Doctor' },
+                  { step: 3 as const, label: '3. Receptionists' },
+                ].map((s) => (
+                  <button
+                    key={s.step}
+                    type="button"
+                    onClick={() => {
+                      if (s.step < wizardStep) {
+                        setFormError('');
+                        setWizardStep(s.step);
+                      }
+                    }}
+                    className={`rounded-[8px] px-2.5 py-1.5 text-left transition cursor-pointer ${
+                      wizardStep === s.step
+                        ? 'bg-[var(--color-sky-tint)] text-[var(--color-notion-blue)] font-semibold'
+                        : s.step < wizardStep
+                        ? 'bg-emerald-500/10 text-emerald-700'
+                        : 'bg-[var(--color-paper-warmth)] text-[var(--color-stone)]'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <div className="h-1 overflow-hidden rounded-full bg-[var(--color-paper-warmth)]">
+                <div
+                  className="h-full rounded-full bg-[var(--color-notion-blue)] transition-all duration-300"
+                  style={{ width: `${Math.round((wizardStep / 3) * 100)}%` }}
+                />
+              </div>
+            </div>
+          </div>
 
           <form
-            className="space-y-6"
+            className="flex flex-col"
             onSubmit={(e) => {
               e.preventDefault();
+              if (wizardStep < 3) return;
               createMutation.mutate();
             }}
           >
-            <div className="rounded-xl border border-black/[0.08] bg-[#fafaf9] p-4 space-y-3">
-              <p className="text-[12px] font-semibold uppercase tracking-wider text-[#615d59]">
-                1. Hospital Profile & Branding
-              </p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Input
-                  placeholder="Hospital Name *"
-                  value={form.name}
-                  onChange={(e) => {
-                    const name = e.target.value;
-                    const autoSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-                    setForm((f) => ({ ...f, name, slug: f.slug ? f.slug : autoSlug }));
-                  }}
-                  required
-                />
-                <Input
-                  placeholder="URL Slug (e.g. city-care) *"
-                  value={form.slug}
-                  onChange={(e) => setForm({ ...form, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })}
-                  required
-                />
-                <Input
-                  placeholder="Phone (e.g. +91 98450 11223)"
-                  value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                />
-                <Input
-                  placeholder="UPI ID (e.g. hospital@upi)"
-                  value={form.upiId}
-                  onChange={(e) => setForm({ ...form, upiId: e.target.value })}
-                />
-                <Input
-                  placeholder="Tagline (e.g. 24x7 Multispeciality OPD)"
-                  value={form.tagline}
-                  onChange={(e) => setForm({ ...form, tagline: e.target.value })}
-                />
-                <Input
-                  placeholder="Hospital Address"
-                  value={form.address}
-                  onChange={(e) => setForm({ ...form, address: e.target.value })}
-                />
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-3 items-center pt-1">
-                <div>
-                  <label className="text-[11px] font-medium text-[#615d59] block mb-1">Subscription Plan</label>
-                  <select
-                    className="h-10 w-full rounded-[8px] border border-black/[0.12] bg-white px-3 text-[13px]"
-                    value={form.plan}
-                    onChange={(e) => setForm({ ...form, plan: e.target.value as 'BASIC' | 'PRO' | 'ULTRA' })}
-                  >
-                    <option value="BASIC">Basic (₹3,999/mo)</option>
-                    <option value="PRO">Pro (₹5,999/mo)</option>
-                    <option value="ULTRA">Ultra (₹14,999/mo)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-medium text-[#615d59] block mb-1">Brand Accent Color</label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={form.brandColor}
-                      onChange={(e) => setForm({ ...form, brandColor: e.target.value })}
-                      className="h-10 w-12 cursor-pointer rounded border border-black/[0.12] bg-white p-1"
-                    />
-                    <Input
-                      value={form.brandColor}
-                      onChange={(e) => setForm({ ...form, brandColor: e.target.value })}
-                      className="font-mono text-[12px]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-medium text-[#615d59] block mb-1">Hospital Logo (PNG/JPG)</label>
-                  <div className="flex items-center gap-2">
-                    <label className="flex h-10 flex-1 cursor-pointer items-center justify-center gap-2 rounded-[8px] border border-dashed border-black/[0.2] bg-white px-3 text-[12px] text-[#444]">
-                      <Upload className="h-3.5 w-3.5" />
-                      <span>{form.logoUrl ? 'Change Logo' : 'Upload Image'}</span>
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        className="hidden"
+            <div className="max-h-[58vh] overflow-y-auto px-6 py-5 space-y-4">
+              {wizardStep === 1 && (
+                <div className="animate-reveal-mask space-y-4">
+                  <div className="grid gap-3.5 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                        Hospital Name *
+                      </label>
+                      <Input
+                        placeholder="e.g. City Care Hospital"
+                        value={form.name}
                         onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) readLogoFile(f, (url) => setForm((p) => ({ ...p, logoUrl: url })));
+                          const name = e.target.value;
+                          const autoSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+                          setForm((f) => ({ ...f, name, slug: f.slug ? f.slug : autoSlug }));
                         }}
+                        required
                       />
-                    </label>
-                    {form.logoUrl ? (
-                      <img src={form.logoUrl} alt="Logo preview" className="h-10 w-10 rounded object-contain border bg-white" />
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-2">
-                <label className="text-[11px] font-medium text-[#615d59] block mb-1.5">Enabled OPD Modules</label>
-                <div className="flex flex-wrap gap-2">
-                  {MODULE_CATALOG.map((m) => {
-                    const active = form.enabledModules.includes(m.key);
-                    return (
-                      <button
-                        key={m.key}
-                        type="button"
-                        onClick={() =>
-                          setForm((f) => ({
-                            ...f,
-                            enabledModules: active
-                              ? f.enabledModules.filter((k) => k !== m.key)
-                              : [...f.enabledModules, m.key],
-                          }))
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                        URL Slug *
+                      </label>
+                      <Input
+                        placeholder="city-care"
+                        value={form.slug}
+                        onChange={(e) =>
+                          setForm({ ...form, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })
                         }
-                        className={`rounded-full px-3 py-1 text-[12px] font-medium border transition ${
-                          active
-                            ? 'border-[#0075de] bg-[#e6f3fe] text-[#0075de]'
-                            : 'border-black/[0.1] bg-white text-[#707070]'
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-black/[0.08] bg-[#fafaf9] p-4 space-y-3">
-              <p className="text-[12px] font-semibold uppercase tracking-wider text-[#615d59]">
-                2. Primary Doctor Details & Login Credentials
-              </p>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <Input
-                  placeholder="Doctor Name *"
-                  value={form.doctorName}
-                  onChange={(e) => setForm({ ...form, doctorName: e.target.value })}
-                  required
-                />
-                <Input
-                  placeholder="Specialty (e.g. General Physician)"
-                  value={form.doctorSpecialty}
-                  onChange={(e) => setForm({ ...form, doctorSpecialty: e.target.value })}
-                />
-                <Input
-                  type="number"
-                  placeholder="OPD Fee (INR)"
-                  value={form.doctorFee}
-                  onChange={(e) => setForm({ ...form, doctorFee: Number(e.target.value) })}
-                />
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Input
-                  type="email"
-                  placeholder="Doctor Login Email *"
-                  value={form.doctorEmail}
-                  onChange={(e) => setForm({ ...form, doctorEmail: e.target.value })}
-                  required
-                />
-                <Input
-                  type="password"
-                  placeholder="Doctor Password (min 6 chars) *"
-                  value={form.doctorPassword}
-                  onChange={(e) => setForm({ ...form, doctorPassword: e.target.value })}
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-black/[0.08] bg-[#fafaf9] p-4 space-y-4">
-              <div className="flex items-center justify-between">
-                <p className="text-[12px] font-semibold uppercase tracking-wider text-[#615d59]">
-                  3. Receptionists & Aligned Permissions ({receptionists.length})
-                </p>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="subtle"
-                  onClick={() => setReceptionists((prev) => [...prev, makeReceptionist('FRONT_DESK')])}
-                >
-                  <UserPlus className="h-3.5 w-3.5" />
-                  Add Receptionist
-                </Button>
-              </div>
-
-              {receptionists.map((rec, idx) => (
-                <div key={idx} className="rounded-lg border border-black/[0.08] bg-white p-3 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[13px] font-semibold">Receptionist #{idx + 1}</span>
-                    {receptionists.length > 1 ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setReceptionists((prev) => prev.filter((_, i) => i !== idx))}
-                      >
-                        <Trash2 className="h-3.5 w-3.5 text-[#b64400]" />
-                      </Button>
-                    ) : null}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                        10-Digit Contact Phone
+                      </label>
+                      <Input
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
+                        placeholder="9845011223"
+                        value={form.phone}
+                        onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+                        className="tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                        Hospital UPI ID (for QR Pay)
+                      </label>
+                      <Input
+                        placeholder="hospital@okaxis"
+                        value={form.upiId}
+                        onChange={(e) => setForm({ ...form, upiId: e.target.value.replace(/\s+/g, '') })}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                        Tagline
+                      </label>
+                      <Input
+                        placeholder="24x7 Multispeciality OPD"
+                        value={form.tagline}
+                        onChange={(e) => setForm({ ...form, tagline: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                        Address
+                      </label>
+                      <Input
+                        placeholder="14 MG Road, Bengaluru"
+                        value={form.address}
+                        onChange={(e) => setForm({ ...form, address: e.target.value })}
+                      />
+                    </div>
                   </div>
 
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    <Input
-                      placeholder="Full Name *"
-                      value={rec.name}
-                      onChange={(e) =>
-                        setReceptionists((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r))
-                        )
-                      }
-                      required
-                    />
-                    <Input
-                      type="email"
-                      placeholder="Login Email *"
-                      value={rec.email}
-                      onChange={(e) =>
-                        setReceptionists((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, email: e.target.value } : r))
-                        )
-                      }
-                      required
-                    />
-                    <Input
-                      type="password"
-                      placeholder="Password (min 6) *"
-                      value={rec.password}
-                      onChange={(e) =>
-                        setReceptionists((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, password: e.target.value } : r))
-                        )
-                      }
-                      required
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex-1">
-                      <label className="text-[11px] font-medium text-[#615d59] block mb-1">
-                        Permission Profile Preset
+                  <div className="grid gap-3.5 sm:grid-cols-3 pt-1">
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                        Subscription Plan
                       </label>
                       <select
-                        className="h-9 w-full rounded-[8px] border border-black/[0.12] bg-[#fafaf9] px-2.5 text-[12px]"
-                        value={rec.preset}
+                        className="h-11 w-full rounded-[10px] border border-black/[0.12] bg-white px-3 text-[13px]"
+                        value={form.plan}
+                        onChange={(e) => setForm({ ...form, plan: e.target.value as 'BASIC' | 'PRO' | 'ULTRA' })}
+                      >
+                        <option value="BASIC">Basic · ₹3,999/mo</option>
+                        <option value="PRO">Pro · ₹5,999/mo</option>
+                        <option value="ULTRA">Ultra · ₹14,999/mo</option>
+                      </select>
+                      <p className="mt-1 text-[11px] text-[var(--color-stone)] tabular-nums">
+                        {PLAN_ENTITLEMENTS[form.plan].maxDoctors} doctor(s) · {PLAN_ENTITLEMENTS[form.plan].dailyTokenCap} tokens/day
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                        Brand Accent Color
+                      </label>
+                      <div className="flex h-11 items-center gap-1.5 rounded-[10px] border border-black/[0.12] bg-white px-2.5">
+                        {ACCENT_SWATCHES.map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            aria-label={`Select ${hex}`}
+                            onClick={() => setForm({ ...form, brandColor: hex })}
+                            className={`h-5 w-5 rounded-full transition cursor-pointer ${
+                              form.brandColor.toLowerCase() === hex ? 'ring-2 ring-offset-1 ring-black' : ''
+                            }`}
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                        <input
+                          type="color"
+                          aria-label="Custom brand color"
+                          value={form.brandColor}
+                          onChange={(e) => setForm({ ...form, brandColor: e.target.value })}
+                          className="ml-auto h-6 w-6 cursor-pointer rounded border-0 bg-transparent p-0"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                        Hospital Logo
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <label className="flex h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-dashed border-black/[0.2] bg-[var(--color-paper-warmth)] px-3 text-[12px] font-medium text-[var(--color-charcoal)] hover:bg-[var(--color-sky-tint)]/40">
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>{form.logoUrl ? 'Change' : 'Upload PNG/JPG'}</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) readLogoFile(f, (url) => setForm((p) => ({ ...p, logoUrl: url })));
+                            }}
+                          />
+                        </label>
+                        {form.logoUrl ? (
+                          <img src={form.logoUrl} alt="Logo preview" className="h-11 w-11 rounded-[10px] object-contain border bg-white p-0.5" />
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                      Enabled OPD Modules
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      {MODULE_CATALOG.map((m) => {
+                        const active = form.enabledModules.includes(m.key);
+                        return (
+                          <button
+                            key={m.key}
+                            type="button"
+                            onClick={() =>
+                              setForm((f) => ({
+                                ...f,
+                                enabledModules: active
+                                  ? f.enabledModules.filter((k) => k !== m.key)
+                                  : [...f.enabledModules, m.key],
+                              }))
+                            }
+                            className={`rounded-full px-3 py-1.5 text-[12px] font-medium border transition cursor-pointer ${
+                              active
+                                ? 'border-[var(--color-notion-blue)] bg-[var(--color-sky-tint)] text-[var(--color-notion-blue)]'
+                                : 'border-black/[0.1] bg-white text-[var(--color-stone)]'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {wizardStep === 2 && (
+                <div className="animate-reveal-mask space-y-4">
+                  <div className="grid gap-3.5 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                        Doctor Full Name *
+                      </label>
+                      <Input
+                        placeholder="Dr. Aarav Sharma"
+                        value={form.doctorName}
+                        onChange={(e) => setForm({ ...form, doctorName: e.target.value })}
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                        Specialty *
+                      </label>
+                      <select
+                        className="h-11 w-full rounded-[10px] border border-black/[0.12] bg-white px-3 text-[13px]"
+                        value={
+                          SPECIALTY_OPTIONS.includes(form.doctorSpecialty as (typeof SPECIALTY_OPTIONS)[number])
+                            ? form.doctorSpecialty
+                            : 'Other'
+                        }
                         onChange={(e) => {
-                          const preset = e.target.value as 'SENIOR_RECEPTIONIST' | 'FRONT_DESK' | 'BILLING_DESK';
-                          setReceptionists((prev) =>
-                            prev.map((r, i) =>
-                              i === idx
-                                ? {
-                                    ...r,
-                                    preset,
-                                    permissions: RECEPTIONIST_PRESETS[preset].permissions.map((p) => ({ ...p })),
-                                  }
-                                : r
-                            )
-                          );
+                          const v = e.target.value;
+                          setForm({ ...form, doctorSpecialty: v === 'Other' ? '' : v });
                         }}
                       >
-                        {Object.entries(RECEPTIONIST_PRESETS).map(([k, v]) => (
-                          <option key={k} value={k}>
-                            {v.label}
+                        {SPECIALTY_OPTIONS.map((sp) => (
+                          <option key={sp} value={sp}>
+                            {sp}
+                          </option>
+                        ))}
+                        <option value="Other">Other (Custom)</option>
+                      </select>
+                      {!SPECIALTY_OPTIONS.includes(form.doctorSpecialty as (typeof SPECIALTY_OPTIONS)[number]) && (
+                        <Input
+                          className="mt-2"
+                          placeholder="Enter custom specialty"
+                          value={form.doctorSpecialty}
+                          onChange={(e) => setForm({ ...form, doctorSpecialty: e.target.value })}
+                        />
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                        Consultation Fee (INR) *
+                      </label>
+                      <select
+                        className="h-11 w-full rounded-[10px] border border-black/[0.12] bg-white px-3 text-[13px] tabular-nums"
+                        value={customFeeMode ? 'custom' : String(form.doctorFee)}
+                        onChange={(e) => {
+                          if (e.target.value === 'custom') {
+                            setCustomFeeMode(true);
+                          } else {
+                            setCustomFeeMode(false);
+                            setForm({ ...form, doctorFee: Number(e.target.value) });
+                          }
+                        }}
+                      >
+                        {FEE_PRESETS.map((amt) => (
+                          <option key={amt} value={String(amt)}>
+                            ₹{amt}
+                          </option>
+                        ))}
+                        <option value="custom">Custom Amount…</option>
+                      </select>
+                      {customFeeMode && (
+                        <Input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={50000}
+                          className="mt-2 tabular-nums"
+                          placeholder="Enter fee in INR"
+                          value={form.doctorFee}
+                          onChange={(e) => setForm({ ...form, doctorFee: Math.max(0, Number(e.target.value) || 0) })}
+                        />
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                        Avg Consultation Duration
+                      </label>
+                      <select
+                        className="h-11 w-full rounded-[10px] border border-black/[0.12] bg-white px-3 text-[13px] tabular-nums"
+                        value={String(form.doctorDefaultMins)}
+                        onChange={(e) => setForm({ ...form, doctorDefaultMins: Number(e.target.value) })}
+                      >
+                        {DURATION_OPTIONS.map((mins) => (
+                          <option key={mins} value={String(mins)}>
+                            {mins} mins / patient
                           </option>
                         ))}
                       </select>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setReceptionists((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, showMatrix: !r.showMatrix } : r))
-                        )
-                      }
-                      className="mt-5 text-[12px] font-medium text-[#0075de] hover:underline"
-                    >
-                      {rec.showMatrix ? 'Hide matrix' : 'Customize'}
-                    </button>
                   </div>
 
-                  {rec.showMatrix ? (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-[12px]">
-                        <thead>
-                          <tr className="border-b text-[#707070]">
-                            <th className="py-1 text-left font-medium">Module</th>
-                            <th className="py-1 text-center font-medium">Read</th>
-                            <th className="py-1 text-center font-medium">Create</th>
-                            <th className="py-1 text-center font-medium">Update</th>
-                            <th className="py-1 text-center font-medium">Delete</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {rec.permissions.map((p) => {
-                            const modLabel = MODULE_CATALOG.find((m) => m.key === p.moduleKey)?.label ?? p.moduleKey;
-                            return (
-                              <tr key={p.moduleKey} className="border-b border-black/[0.04]">
-                                <td className="py-1.5 text-[#111111]">{modLabel}</td>
-                                {(['canRead', 'canCreate', 'canUpdate', 'canDelete'] as const).map((field) => (
-                                  <td key={field} className="py-1.5 text-center">
-                                    <input
-                                      type="checkbox"
-                                      checked={p[field]}
-                                      onChange={(e) =>
-                                        updateReceptionistPerm(idx, p.moduleKey, field, e.target.checked)
-                                      }
-                                      className="h-4 w-4 accent-[#0075de]"
-                                    />
-                                  </td>
-                                ))}
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+                  <div className="grid gap-3.5 sm:grid-cols-2 border-t border-black/[0.06] pt-4">
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                        Doctor Login Email *
+                      </label>
+                      <Input
+                        type="email"
+                        placeholder="dr.aarav@hospital.hms"
+                        value={form.doctorEmail}
+                        onChange={(e) => setForm({ ...form, doctorEmail: e.target.value })}
+                        required
+                      />
                     </div>
-                  ) : null}
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">
+                        Doctor Password (min 6 chars) *
+                      </label>
+                      <Input
+                        type="password"
+                        placeholder="••••••••"
+                        value={form.doctorPassword}
+                        onChange={(e) => setForm({ ...form, doctorPassword: e.target.value })}
+                        required
+                      />
+                    </div>
+                  </div>
                 </div>
-              ))}
+              )}
+
+              {wizardStep === 3 && (
+                <div className="animate-reveal-mask space-y-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[13px] font-medium text-[var(--color-graphite)]">
+                      Staff accounts ({receptionists.length})
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="subtle"
+                      onClick={() => setReceptionists((prev) => [...prev, makeReceptionist('FRONT_DESK')])}
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      Add Receptionist
+                    </Button>
+                  </div>
+
+                  {receptionists.map((rec, idx) => (
+                    <div key={idx} className="rounded-[12px] border border-black/[0.08] bg-[var(--color-paper-warmth)]/60 p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-semibold text-[var(--color-ink-black)]">
+                          Receptionist #{idx + 1}
+                        </span>
+                        {receptionists.length > 1 ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="subtle"
+                            onClick={() => setReceptionists((prev) => prev.filter((_, i) => i !== idx))}
+                            className="h-8 px-2 text-[var(--color-vermillion)]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        ) : null}
+                      </div>
+
+                      <div className="grid gap-2.5 sm:grid-cols-3">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-[var(--color-stone)]">
+                            Full Name *
+                          </label>
+                          <Input
+                            placeholder="Priya Nair"
+                            value={rec.name}
+                            onChange={(e) =>
+                              setReceptionists((prev) =>
+                                prev.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r))
+                              )
+                            }
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-[var(--color-stone)]">
+                            Login Email *
+                          </label>
+                          <Input
+                            type="email"
+                            placeholder="desk@hospital.hms"
+                            value={rec.email}
+                            onChange={(e) =>
+                              setReceptionists((prev) =>
+                                prev.map((r, i) => (i === idx ? { ...r, email: e.target.value } : r))
+                              )
+                            }
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-[var(--color-stone)]">
+                            Password (min 6) *
+                          </label>
+                          <Input
+                            type="password"
+                            placeholder="••••••••"
+                            value={rec.password}
+                            onChange={(e) =>
+                              setReceptionists((prev) =>
+                                prev.map((r, i) => (i === idx ? { ...r, password: e.target.value } : r))
+                              )
+                            }
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-end justify-between gap-3">
+                        <div className="flex-1">
+                          <label className="mb-1 block text-[11px] font-medium text-[var(--color-stone)]">
+                            Permission Role Preset
+                          </label>
+                          <select
+                            className="h-10 w-full rounded-[8px] border border-black/[0.12] bg-white px-2.5 text-[12px]"
+                            value={rec.preset}
+                            onChange={(e) => {
+                              const preset = e.target.value as 'SENIOR_RECEPTIONIST' | 'FRONT_DESK' | 'BILLING_DESK';
+                              setReceptionists((prev) =>
+                                prev.map((r, i) =>
+                                  i === idx
+                                    ? {
+                                        ...r,
+                                        preset,
+                                        permissions: RECEPTIONIST_PRESETS[preset].permissions.map((p) => ({ ...p })),
+                                      }
+                                    : r
+                                )
+                              );
+                            }}
+                          >
+                            {Object.entries(RECEPTIONIST_PRESETS).map(([k, v]) => (
+                              <option key={k} value={k}>
+                                {v.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReceptionists((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, showMatrix: !r.showMatrix } : r))
+                            )
+                          }
+                          className="h-10 px-2 text-[12px] font-medium text-[var(--color-notion-blue)] hover:underline cursor-pointer"
+                        >
+                          {rec.showMatrix ? 'Hide matrix' : 'Customize'}
+                        </button>
+                      </div>
+
+                      {rec.showMatrix ? (
+                        <div className="overflow-x-auto rounded-[8px] border border-black/[0.06] bg-white p-2.5">
+                          <table className="w-full text-[12px]">
+                            <thead>
+                              <tr className="border-b text-[var(--color-stone)]">
+                                <th className="py-1 text-left font-medium">Module</th>
+                                <th className="py-1 text-center font-medium">Read</th>
+                                <th className="py-1 text-center font-medium">Create</th>
+                                <th className="py-1 text-center font-medium">Update</th>
+                                <th className="py-1 text-center font-medium">Delete</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {rec.permissions.map((p) => {
+                                const modLabel = MODULE_CATALOG.find((m) => m.key === p.moduleKey)?.label ?? p.moduleKey;
+                                return (
+                                  <tr key={p.moduleKey} className="border-b border-black/[0.04]">
+                                    <td className="py-1.5 text-[var(--color-charcoal)]">{modLabel}</td>
+                                    {(['canRead', 'canCreate', 'canUpdate', 'canDelete'] as const).map((field) => (
+                                      <td key={field} className="py-1.5 text-center">
+                                        <input
+                                          type="checkbox"
+                                          checked={p[field]}
+                                          onChange={(e) =>
+                                            updateReceptionistPerm(idx, p.moduleKey, field, e.target.checked)
+                                          }
+                                          className="h-4 w-4 accent-[var(--color-notion-blue)]"
+                                        />
+                                      </td>
+                                    ))}
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {formError ? (
+                <p
+                  role="alert"
+                  className="rounded-[8px] bg-[#e32d14]/10 px-3 py-2 text-[13px] font-medium text-[var(--color-vermillion)]"
+                >
+                  {formError}
+                </p>
+              ) : null}
             </div>
 
-            {formError ? <p className="text-[13px] text-[#b64400]">{formError}</p> : null}
+            {/* Sticky Fitts's Law Footer */}
+            <div className="flex items-center justify-between gap-2 border-t border-black/[0.06] bg-[var(--color-paper-warmth)]/60 px-6 py-4">
+              {wizardStep > 1 ? (
+                <Button
+                  type="button"
+                  variant="subtle"
+                  onClick={() => {
+                    setFormError('');
+                    setWizardStep((s) => (s === 3 ? 2 : 1));
+                  }}
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Back
+                </Button>
+              ) : (
+                <Button type="button" variant="subtle" onClick={() => setNewOpen(false)}>
+                  Cancel
+                </Button>
+              )}
 
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="subtle" onClick={() => setNewOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={createMutation.isPending}>
-                {createMutation.isPending ? 'Creating Hospital & Staff…' : 'Create Hospital & Activate Login'}
-              </Button>
+              {wizardStep < 3 ? (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setFormError('');
+                    if (wizardStep === 1) {
+                      if (form.name.trim().length < 2) {
+                        setFormError('Hospital name must be at least 2 characters.');
+                        return;
+                      }
+                      if (!isValidSlug(form.slug)) {
+                        setFormError('URL slug must be 2-40 lowercase letters, numbers, or hyphens.');
+                        return;
+                      }
+                      if (form.phone && !isValidPhone10(form.phone)) {
+                        setFormError('Enter a valid 10-digit contact phone or leave blank.');
+                        return;
+                      }
+                      if (form.upiId && !isValidUpiId(form.upiId)) {
+                        setFormError('Enter a valid UPI ID (e.g. hospital@okaxis) or leave blank.');
+                        return;
+                      }
+                      setWizardStep(2);
+                    } else if (wizardStep === 2) {
+                      if (form.doctorName.trim().length < 2) {
+                        setFormError('Doctor name must be at least 2 characters.');
+                        return;
+                      }
+                      if (!isValidEmail(form.doctorEmail)) {
+                        setFormError('Enter a valid doctor login email.');
+                        return;
+                      }
+                      if (form.doctorPassword.length < 6) {
+                        setFormError('Doctor password must be at least 6 characters.');
+                        return;
+                      }
+                      setWizardStep(3);
+                    }
+                  }}
+                >
+                  Continue
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              ) : (
+                <Button type="submit" disabled={createMutation.isPending}>
+                  {createMutation.isPending ? 'Creating Hospital…' : 'Create Hospital & Activate'}
+                </Button>
+              )}
             </div>
           </form>
         </DialogContent>
@@ -751,6 +1070,36 @@ export default function SuperAdminPage() {
                           </div>
                           <div className="flex items-center gap-2">
                             <Badge variant={u.role === 'DOCTOR' ? 'blue' : 'neutral'}>{u.role}</Badge>
+                            <Button
+                              type="button"
+                              variant="subtle"
+                              size="sm"
+                              className="h-8 px-2.5 text-[12px]"
+                              onClick={() => {
+                                setEmailTarget({ id: u.id, name: u.name, email: u.email });
+                                setNewEmail(u.email);
+                                setEmailError('');
+                              }}
+                            >
+                              <Mail className="h-3.5 w-3.5" />
+                              Edit Email
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="subtle"
+                              size="sm"
+                              className="h-8 px-2.5 text-[12px]"
+                              onClick={() => {
+                                setResetTarget({ id: u.id, name: u.name, email: u.email });
+                                setResetPass('');
+                                setResetConfirm('');
+                                setResetError('');
+                                setResetSuccess('');
+                              }}
+                            >
+                              <KeyRound className="h-3.5 w-3.5" />
+                              Reset Password
+                            </Button>
                             <Switch
                               aria-label={`Toggle ${u.name} active status`}
                               checked={u.isActive}
@@ -931,6 +1280,147 @@ export default function SuperAdminPage() {
           )}
         </SheetContent>
       </Sheet>
+
+      {/* Reset Staff Password Dialog */}
+      <Dialog open={Boolean(resetTarget)} onOpenChange={(open) => !open && setResetTarget(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reset Staff Password</DialogTitle>
+            <DialogDescription>
+              Set a new password for {resetTarget?.name} ({resetTarget?.email}).
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-4 pt-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setResetError('');
+              setResetSuccess('');
+              if (resetPass.length < 6) {
+                setResetError('Password must be at least 6 characters.');
+                return;
+              }
+              if (resetPass !== resetConfirm) {
+                setResetError('Passwords do not match.');
+                return;
+              }
+              if (!selected || !resetTarget) return;
+              try {
+                await patchMutation.mutateAsync({
+                  clinicId: selected.id,
+                  resetPassword: { userId: resetTarget.id, newPassword: resetPass },
+                });
+                setResetSuccess(`Password updated for ${resetTarget.name}.`);
+                setTimeout(() => setResetTarget(null), 900);
+              } catch (err) {
+                setResetError(err instanceof Error ? err.message : 'Failed to reset password');
+              }
+            }}
+          >
+            <div>
+              <label className="mb-1 block text-[13px] font-medium">New Password</label>
+              <Input
+                type="password"
+                minLength={6}
+                required
+                value={resetPass}
+                onChange={(e) => setResetPass(e.target.value)}
+                placeholder="Minimum 6 characters"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[13px] font-medium">Confirm Password</label>
+              <Input
+                type="password"
+                minLength={6}
+                required
+                value={resetConfirm}
+                onChange={(e) => setResetConfirm(e.target.value)}
+                placeholder="Re-enter password"
+              />
+            </div>
+            {resetError && (
+              <p role="alert" className="rounded-[8px] bg-[#e32d14]/10 px-3 py-2 text-[13px] font-medium text-[var(--color-vermillion)]">
+                {resetError}
+              </p>
+            )}
+            {resetSuccess && (
+              <p className="rounded-[8px] bg-emerald-500/10 px-3 py-2 text-[13px] font-medium text-emerald-700">
+                {resetSuccess}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="subtle" onClick={() => setResetTarget(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={patchMutation.isPending}>
+                {patchMutation.isPending ? 'Updating…' : 'Update Password'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Staff Email Dialog */}
+      <Dialog open={Boolean(emailTarget)} onOpenChange={(open) => !open && setEmailTarget(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit Staff Email</DialogTitle>
+            <DialogDescription>
+              Update the login email for {emailTarget?.name}. A confirmation notice will be sent via Resend.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-4 pt-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setEmailError('');
+              const check = validateEmailSyntax(newEmail);
+              if (!check.valid) {
+                setEmailError(check.reason || 'Enter a valid email address.');
+                return;
+              }
+              if (!selected || !emailTarget) return;
+              try {
+                await patchMutation.mutateAsync({
+                  clinicId: selected.id,
+                  updateUserEmail: { userId: emailTarget.id, newEmail: check.email },
+                });
+                toast.success(`Email updated to ${check.email}`);
+                setEmailTarget(null);
+              } catch (err) {
+                const msg = err instanceof Error ? err.message : 'Failed to update email';
+                setEmailError(msg);
+                toast.error(msg);
+              }
+            }}
+          >
+            <div>
+              <label className="mb-1 block text-[13px] font-medium">New Email Address</label>
+              <Input
+                type="email"
+                required
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="doctor@hospital.com"
+              />
+            </div>
+            {emailError && (
+              <p role="alert" className="rounded-[8px] bg-[#e32d14]/10 px-3 py-2 text-[13px] font-medium text-[var(--color-vermillion)]">
+                {emailError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="subtle" onClick={() => setEmailTarget(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={patchMutation.isPending}>
+                {patchMutation.isPending ? 'Saving…' : 'Save Email'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </AppShell>
   );
 }
